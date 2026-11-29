@@ -1,8 +1,12 @@
 # Changelog
 
-## [3.0.3](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.0.3) (2026-11-28)
+## [3.1.0](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.0) (2026-11-29)
 
-[Full Changelog](https://github.com/plopoyop/ansible-collection-warpgate/compare/3.0.2...3.0.3)
+[Full Changelog](https://github.com/plopoyop/ansible-collection-warpgate/compare/3.0.2...3.1.0)
+
+## 🚀 New Features
+
+- feat\(deps\): switch devbox python packages from python313 to python314 [\#194](https://github.com/plopoyop/ansible-collection-warpgate/pull/194) ([plopoyop](https://github.com/plopoyop))
 
 ## ⚙️ Dependencies
 
