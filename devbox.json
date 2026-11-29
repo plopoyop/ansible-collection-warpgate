@@ -7,12 +7,12 @@
     "go-task@3.53.1",
     "podman@6.1.4",
     "prek@0.5.11",
-    "python313Packages.ansible@14.6.0",
-    "python313Packages.molecule@26.8.0",
-    "python313Packages.molecule-plugins@25.8.12",
-    "python313Packages.pytest@9.1.1",
-    "python313Packages.pytest-ansible@26.6.0",
-    "python313Packages.ruff@0.17.4",
+    "python314Packages.ansible@14.6.0",
+    "python314Packages.molecule@26.8.0",
+    "python314Packages.molecule-plugins@25.8.12",
+    "python314Packages.pytest@9.1.1",
+    "python314Packages.pytest-ansible@26.6.0",
+    "python314Packages.ruff@0.17.4",
     "yamllint@1.38.0"
   ],
   "env": {
