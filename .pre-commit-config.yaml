@@ -25,7 +25,7 @@ repos:
       - id: ansible-lint
         name: ansible lint
         description: Run ansible-lint from the devbox-managed environment (avoids Nix/pre-commit venv collisions)
-        entry: ansible-lint
+        entry: env -u PYTHONPATH ansible-lint
         language: system
         files: \.(yaml|yml)$
         pass_filenames: false
