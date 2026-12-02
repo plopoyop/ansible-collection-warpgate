@@ -747,6 +747,70 @@ class TestTargetModuleUpdate:
         assert result["changed"] is False
 
 
+class TestTargetManagedByProvider:
+    _OPTS = {
+        "kind": "Ssh",
+        "host": "10.0.0.1",
+        "port": 22,
+        "username": "admin",
+        "allow_insecure_algos": False,
+        "auth": {"kind": "Password", "password": "secret"},
+    }
+
+    def _existing(self, **overrides):
+        kwargs = dict(
+            id="t1",
+            name="prod-ssh",
+            description="Prod server",
+            group_id="g1",
+            options=dict(self._OPTS),
+            allow_roles=["r-dev"],
+            provider="GitOps",
+        )
+        kwargs.update(overrides)
+        return Target(**kwargs)
+
+    def _run(self, existing, roles, check_mode=False, **params):
+        group = TargetGroup(id="g1", name="production")
+        with (
+            patch("warpgate_target.get_targets", return_value=[existing]),
+            patch("warpgate_target.get_target", return_value=existing),
+            patch("warpgate_target.get_target_groups", return_value=[group]),
+            patch("warpgate_target._resolve_role_ids", return_value=roles),
+            patch("warpgate_target.update_target") as mock_update,
+            patch("warpgate_target.add_target_role") as mock_add,
+            patch("warpgate_target.delete_target") as mock_del,
+        ):
+            result, mod = _run_module(_base_params(**params), check_mode=check_mode)
+        return {
+            "result": result,
+            "update": mock_update,
+            "add": mock_add,
+            "delete": mock_del,
+        }
+
+    def test_update_managed_target_fails(self):
+        run = self._run(self._existing(description="Old"), ["r-dev"])
+        run["update"].assert_not_called()
+        assert "managed by GitOps" in run["result"]["msg"]
+
+    def test_role_change_on_managed_target_fails_in_check_mode(self):
+        run = self._run(self._existing(), ["r-dev", "r-ops"], check_mode=True)
+        run["add"].assert_not_called()
+        assert "managed by GitOps" in run["result"]["msg"]
+
+    def test_unchanged_managed_target_is_ok(self):
+        run = self._run(self._existing(), ["r-dev"])
+        run["update"].assert_not_called()
+        run["add"].assert_not_called()
+        assert run["result"]["changed"] is False
+
+    def test_delete_managed_target_fails(self):
+        run = self._run(self._existing(), [], state="absent")
+        run["delete"].assert_not_called()
+        assert "managed by GitOps" in run["result"]["msg"]
+
+
 class TestTargetModuleDelete:
     def test_delete_existing_target(self):
         existing = Target(id="t1", name="prod-ssh")

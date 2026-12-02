@@ -127,6 +127,9 @@ targets:
         rate_limit_bytes_per_second:
             description: Per-target bandwidth limit in bytes/second (v0.23+), null when unset
             type: int
+        provider:
+            description: Name of the provider managing the target (e.g. GitOps, v0.31+), null when managed by hand
+            type: str
     sample:
         - id: "9c2a5f31-4d6e-4b7a-9c1d-2e3f4a5b6c7d"
           name: "db-prod"

@@ -105,6 +105,9 @@ target_groups:
         color:
             description: Target group color used by the Warpgate UI
             type: str
+        provider:
+            description: Name of the provider managing the target group (e.g. GitOps, v0.31+), null when managed by hand
+            type: str
     sample:
         - id: "c4e5d6f7-8a9b-4c0d-9e1f-2a3b4c5d6e7f"
           name: "production"

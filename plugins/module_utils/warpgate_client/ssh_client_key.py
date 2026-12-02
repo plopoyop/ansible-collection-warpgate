@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .client import path_segment
+from .client import path_segment, provider_label
 
 
 class SSHClientKey:
@@ -29,6 +29,7 @@ class SSHClientKey:
         public_key: str = "",
         is_default: bool = False,
         secret_backend: str | None = None,
+        provider: str | None = None,
     ):
         self.id = id
         self.label = label
@@ -36,6 +37,7 @@ class SSHClientKey:
         self.public_key = public_key
         self.is_default = is_default
         self.secret_backend = secret_backend
+        self.provider = provider
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SSHClientKey":
@@ -46,6 +48,7 @@ class SSHClientKey:
             public_key=data.get("public_key", "") or "",
             is_default=bool(data.get("is_default", False)),
             secret_backend=data.get("secret_backend"),
+            provider=provider_label(data),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -57,6 +60,7 @@ class SSHClientKey:
             "public_key": self.public_key,
             "is_default": self.is_default,
             "secret_backend": self.secret_backend,
+            "provider": self.provider,
         }
 
 

@@ -15,6 +15,9 @@ short_description: Manages Warpgate target groups
 
 description:
     - Create, update and delete target groups in Warpgate.
+    - With Warpgate >= 0.31, a target group managed by a provider (GitOps) is
+      read-only through the admin API; the module fails instead of changing
+      or deleting it.
 
 version_added: "1.0.0"
 
@@ -126,6 +129,7 @@ from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client 
     WarpgateAPIError,
     WarpgateClient,
     WarpgateClientError,
+    fail_if_managed,
     find_by_exact_name,
 )
 from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client.target_group import (
@@ -217,6 +221,7 @@ def main():
             if not existing:
                 module.exit_json(**result)
 
+            fail_if_managed(module, "Target group", existing.name, existing.provider)
             if not module.check_mode:
                 delete_target_group(client, existing.id)
             result["changed"] = True
@@ -240,6 +245,9 @@ def main():
             )
 
             if needs_update:
+                fail_if_managed(
+                    module, "Target group", existing.name, existing.provider
+                )
                 result["diff"] = {
                     "before": {
                         "name": existing.name,

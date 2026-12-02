@@ -18,6 +18,16 @@ from .role import get_role, get_roles
 _ASCII_LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
 
+def fail_if_managed(module, kind: str, name: str, provider: str | None, **kwargs):
+    """Warpgate >= 0.31 refuses admin API writes to provider-managed resources."""
+    if provider:
+        module.fail_json(
+            msg=f"{kind} '{name}' is managed by {provider}: change it there, "
+            "or release it in the Warpgate admin UI first",
+            **kwargs,
+        )
+
+
 def fold_username(username: str) -> str:
     """Lower-case ASCII letters only, as Warpgate does on SQLite."""
     return (username or "").translate(_ASCII_LOWER)

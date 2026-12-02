@@ -106,6 +106,9 @@ roles:
         is_default:
             description: Whether the role is auto-assigned to newly created users (v0.24+)
             type: bool
+        provider:
+            description: Name of the provider managing the role (e.g. GitOps, v0.31+), null when managed by hand
+            type: str
     sample:
         - id: "3b8e1c22-7a4d-4f0b-8e91-5d6c7b8a9f01"
           name: "developers"

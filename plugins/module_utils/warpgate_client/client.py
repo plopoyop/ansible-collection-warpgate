@@ -237,6 +237,14 @@ class WarpgateClientError(Exception):
     """Base exception for Warpgate client errors"""
 
 
+def provider_label(data: dict[str, Any]) -> str | None:
+    """Label of the provider (e.g. GitOps, Warpgate >= 0.31) managing a resource."""
+    provider = data.get("provider")
+    if not provider:
+        return None
+    return provider.get("label") or provider.get("id")
+
+
 class WarpgateAPIError(WarpgateClientError):
     """Exception for Warpgate API errors"""
 

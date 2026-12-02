@@ -274,3 +274,42 @@ class TestRoleDeleteById:
             result, mod = _run_module(params)
         mock_del.assert_not_called()
         assert result["changed"] is False
+
+
+class TestRoleManagedByProvider:
+    def test_update_managed_role_fails(self):
+        existing = Role(
+            id="r1", name="developers", description="Old", provider="GitOps"
+        )
+        params = _base_params()
+        with (
+            patch("warpgate_role.get_roles", return_value=[existing]),
+            patch("warpgate_role.get_role", return_value=existing),
+            patch("warpgate_role.update_role") as mock_update,
+        ):
+            result, mod = _run_module(params)
+        mock_update.assert_not_called()
+        assert "managed by GitOps" in result["msg"]
+
+    def test_delete_managed_role_fails_in_check_mode(self):
+        existing = Role(id="r1", name="developers", provider="GitOps")
+        params = _base_params(state="absent")
+        with (
+            patch("warpgate_role.get_roles", return_value=[existing]),
+            patch("warpgate_role.delete_role") as mock_del,
+        ):
+            result, mod = _run_module(params, check_mode=True)
+        mock_del.assert_not_called()
+        assert "managed by GitOps" in result["msg"]
+
+    def test_unchanged_managed_role_is_ok(self):
+        existing = Role(
+            id="r1", name="developers", description="Dev team", provider="GitOps"
+        )
+        params = _base_params()
+        with (
+            patch("warpgate_role.get_roles", return_value=[existing]),
+            patch("warpgate_role.get_role", return_value=existing),
+        ):
+            result, mod = _run_module(params)
+        assert result["changed"] is False

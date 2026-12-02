@@ -16,6 +16,9 @@ short_description: Manages Warpgate targets (SSH, HTTP, MySQL, PostgreSQL, Kuber
 description:
     - This module allows to create, modify and delete targets in Warpgate.
     - Supports SSH, HTTP, MySQL, PostgreSQL and Kubernetes target types.
+    - With Warpgate >= 0.31, a target (including its role assignments) managed by a provider (GitOps) is
+      read-only through the admin API; the module fails instead of changing
+      or deleting it.
 
 version_added: "1.0.0"
 
@@ -474,6 +477,8 @@ from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client 
     WarpgateAPIError,
     WarpgateClient,
     WarpgateClientError,
+    fail_if_managed,
+    find_by_exact_name,
     find_id_by_exact_name,
 )
 from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client import (
@@ -1038,6 +1043,7 @@ def main():
 
         # If state=absent, delete the target
         if state == "absent":
+            existing = None
             if target_id:
                 existing = get_target(client, target_id)
                 if existing is None:
@@ -1053,9 +1059,11 @@ def main():
                     )
             else:
                 # Search for target by name
-                target_id = find_id_by_exact_name(get_targets, client, name)
+                existing = find_by_exact_name(get_targets, client, name)
+                target_id = existing.id if existing else None
 
             if target_id:
+                fail_if_managed(module, "Target", existing.name, existing.provider)
                 if not module.check_mode:
                     delete_target(client, target_id)
                 result["changed"] = True
@@ -1121,6 +1129,9 @@ def main():
                     needs_update = True
 
                 if needs_update:
+                    fail_if_managed(
+                        module, "Target", existing_target.name, existing_target.provider
+                    )
                     if not module.check_mode:
                         updated_target = update_target(
                             client,
@@ -1171,6 +1182,15 @@ def main():
 
                     diff_before["roles"] = list(current_from_target)
                     diff_after["roles"] = resolved_role_ids
+
+                    if set(resolved_role_ids) != set(current_from_target):
+                        fail_if_managed(
+                            module,
+                            "Target",
+                            existing_target.name,
+                            existing_target.provider,
+                            changed=result["changed"],
+                        )
 
                     roles_changed, final_role_ids = manage_target_roles(
                         client,
