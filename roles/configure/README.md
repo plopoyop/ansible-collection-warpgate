@@ -52,7 +52,12 @@ warpgate_admin_roles: []
 #### Example usage
 
 ```YAML
-
+warpgate_admin_roles:
+  - name: "auditor"
+    description: "Read-only admin used by auditors"
+    permissions:
+      sessions_view: true
+      recordings_view: true
 ```
 
 ### warpgate_admin_username
@@ -118,7 +123,26 @@ warpgate_parameters: {}
 #### Example usage
 
 ```YAML
-
+warpgate_parameters:
+  allow_own_credential_management: true
+  show_session_menu: true
+  target_click_action: "Connect"
+  password_login_mode: "Minimized"
+  ssh_host_key_verification: "AutoReject"
+  login_protection_enabled: true
+  web_clients_enabled: true
+  banner: "Authorized access only."
+  recordings_enable: true
+  mfa_enforcement: "Require"
+  default_credential_policy:
+    ssh: ["PublicKey"]
+    http: ["Password", "Totp"]
+  password_policy:
+    min_length: 12
+    require_uppercase: true
+    require_lowercase: true
+    require_digits: true
+    require_special: false
 ```
 
 ### warpgate_roles
@@ -137,7 +161,14 @@ warpgate_roles: []
 #### Example usage
 
 ```YAML
-
+warpgate_roles:
+  - name: "developers"
+    description: "Role for development team"
+  - name: "ops"
+    description: "Role for ops team"
+  - name: "everyone"
+    description: "Baseline access"
+    is_default: true
 ```
 
 ### warpgate_secret_backends
@@ -185,7 +216,10 @@ warpgate_target_groups: []
 #### Example usage
 
 ```YAML
-
+warpgate_target_groups:
+  - name: "production"
+    description: "Production environment servers"
+    color: "Danger"
 ```
 
 ### warpgate_targets
@@ -208,7 +242,15 @@ warpgate_targets: []
 #### Example usage
 
 ```YAML
-
+warpgate_targets:
+  - name: "test"
+    description: "test"
+    group: "production"
+    rate_limit_bytes_per_second: 5242880
+    ssh_options:
+      host: "localhost"
+      port: 22
+      username: "test"
 ```
 
 ### warpgate_users
@@ -230,7 +272,32 @@ warpgate_users: []
 #### Example usage
 
 ```YAML
-
+warpgate_users:
+  - name: "test"
+    description: "test"
+    roles:
+      - "developers"
+  - name: "test2"
+    description: "test2"
+    roles:
+      - "ops"
+    admin_roles:
+      - "auditor"
+    rate_limit_bytes_per_second: 1048576
+    allowed_ip_ranges:
+      - "10.0.0.0/8"
+    password_credentials:
+      - "test"
+      - "test2"
+    update_password: "always"
+    public_key_credentials:
+      - label: "Work Laptop"
+        public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPybWSk9tjp8btUNrHjLbVxSLD+Wopno8cpbJyTp5wlr"
+    sso_credentials:
+      - provider: "microsoft"
+        email: "test@example.com"
+      - provider: "keycloak"
+        subject: "f3b0c1d2-6a7e-4f1b-9c2d-0e1f2a3b4c5d"
 ```
 
 ## Dependencies

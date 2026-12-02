@@ -332,8 +332,9 @@ warpgate_http_trust_x_forwarded_headers: false
 ### warpgate_http_user_api_token_allowed_endpoints
 
 API endpoints reachable with user API token auth (v0.31+), each one
-"<METHOD> <path>" where METHOD may be * and, in path, * matches one segment
-and ** any number. null allows every endpoint; an empty list allows none.
+"<METHOD> <path>" (separated by a space, path starting with /) where METHOD
+may be * and, in path, * matches one segment and ** any number. null allows
+every endpoint; an empty list allows none.
 
 **_Type:_** list<br />
 
@@ -346,7 +347,9 @@ warpgate_http_user_api_token_allowed_endpoints:
 #### Example usage
 
 ```YAML
-
+warpgate_http_user_api_token_allowed_endpoints:
+  - "GET /@warpgate/api/info"
+  - "* /@warpgate/admin/api/targets/**"
 ```
 
 ### warpgate_kubernetes_certificate
@@ -999,10 +1002,10 @@ warpgate_ssh_target_handshake_timeout: 30s
 
 ### warpgate_sso_providers
 
-Warpgate SSO providers. Since v0.31 a custom provider accepts
-match_by ("email" by default, or "subject" to match users on the IdP sub
-claim, see the subject of warpgate_user sso_credentials) and discovery_url
-(discovery document hosted apart from the issuer).
+Warpgate SSO providers. Since v0.31 every provider accepts match_by
+("email" by default, or "subject" to match users on the IdP sub claim, see
+the subject of warpgate_user sso_credentials), and a custom provider accepts
+discovery_url (discovery document hosted apart from the issuer).
 
 **_Type:_** list<br />
 
@@ -1015,7 +1018,16 @@ warpgate_sso_providers: []
 #### Example usage
 
 ```YAML
-
+warpgate_sso_providers:
+  - name: "keycloak"
+    label: "Keycloak"
+    match_by: "subject"
+    provider:
+      type: "custom"
+      client_id: "warpgate"
+      client_secret: "{{ vault_keycloak_client_secret }}"
+      issuer_url: "https://sso.example.com/realms/main"
+      scopes: ["openid", "email"]
 ```
 
 ### warpgate_system_group

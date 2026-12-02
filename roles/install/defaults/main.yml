@@ -135,11 +135,11 @@ warpgate_kubernetes_port: 8443
 # @var warpgate_sso_providers
 # @var warpgate_sso_providers:type: list
 # @var warpgate_sso_providers:description: >
-# Warpgate SSO providers. Since v0.31 a custom provider accepts
-# match_by ("email" by default, or "subject" to match users on the IdP sub
-# claim, see the subject of warpgate_user sso_credentials) and discovery_url
-# (discovery document hosted apart from the issuer).
-# @var warpgate_sso_providers: example:
+# Warpgate SSO providers. Since v0.31 every provider accepts match_by
+# ("email" by default, or "subject" to match users on the IdP sub claim, see
+# the subject of warpgate_user sso_credentials), and a custom provider accepts
+# discovery_url (discovery document hosted apart from the issuer).
+# @var warpgate_sso_providers:example: >
 # warpgate_sso_providers:
 #   - name: "keycloak"
 #     label: "Keycloak"
@@ -302,9 +302,10 @@ warpgate_http_sni_certificates: []
 # @var warpgate_http_user_api_token_allowed_endpoints:type: list
 # @var warpgate_http_user_api_token_allowed_endpoints:description: >
 # API endpoints reachable with user API token auth (v0.31+), each one
-# "<METHOD> <path>" where METHOD may be * and, in path, * matches one segment
-# and ** any number. null allows every endpoint; an empty list allows none.
-# @var warpgate_http_user_api_token_allowed_endpoints: example:
+# "<METHOD> <path>" (separated by a space, path starting with /) where METHOD
+# may be * and, in path, * matches one segment and ** any number. null allows
+# every endpoint; an empty list allows none.
+# @var warpgate_http_user_api_token_allowed_endpoints:example: >
 # warpgate_http_user_api_token_allowed_endpoints:
 #   - "GET /@warpgate/api/info"
 #   - "* /@warpgate/admin/api/targets/**"
