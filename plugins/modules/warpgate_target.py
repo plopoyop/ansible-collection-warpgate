@@ -311,6 +311,16 @@ options:
                     - "Mutually exclusive with C(token_auth) and C(certificate_auth)."
                 type: bool
                 default: false
+            impersonation:
+                description:
+                    - Which C(Impersonate-*) headers are sent upstream (Warpgate >= 0.31).
+                    - V(Off) drops impersonation headers sent by the client (server default).
+                    - V(AllowAll) passes client impersonation headers through unchanged.
+                    - V(WarpgateUsername) sets C(Impersonate-User) to the user's
+                      Warpgate username and drops client impersonation headers.
+                    - When omitted, the target uses V(Off).
+                type: str
+                choices: ["Off", "AllowAll", "WarpgateUsername"]
     roles:
         description:
             - List of role IDs or role names to assign to the target.
@@ -680,6 +690,9 @@ def build_target_options(module):
                 "certificate_auth or iam_role"
             )
 
+        # Required by Warpgate >= 0.31, ignored by older servers.
+        options["impersonation"] = kubernetes_options.get("impersonation") or "Off"
+
         return options
 
     return None
@@ -692,7 +705,8 @@ def options_equal(opts1, opts2):
     …) as ``null`` even when they were never set, while
     :func:`build_target_options` only emits them when truthy. To keep the
     comparison idempotent we drop any key whose value is ``None``/empty
-    container before comparing.
+    container before comparing. Warpgate >= 0.31 also echoes the default
+    Kubernetes ``impersonation: Off``, which is dropped the same way.
     """
 
     def normalize(value):
@@ -700,6 +714,8 @@ def options_equal(opts1, opts2):
             cleaned = {}
             for k, v in value.items():
                 if k in {"id", "allow_roles"}:
+                    continue
+                if k == "impersonation" and v == "Off":
                     continue
                 norm_v = normalize(v)
                 if norm_v in (None, {}, []):
@@ -953,6 +969,11 @@ def main():
                     ),
                 ),
                 iam_role=dict(type="bool", default=False),
+                impersonation=dict(
+                    type="str",
+                    required=False,
+                    choices=["Off", "AllowAll", "WarpgateUsername"],
+                ),
             ),
         ),
         roles=dict(type="list", elements="str", required=False),
