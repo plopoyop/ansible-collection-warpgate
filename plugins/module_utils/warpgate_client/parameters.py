@@ -33,6 +33,11 @@ Warpgate 0.30 adds the custom ``logo`` (a writable image data URL, ``null``
 clears it). ``GET`` returns only ``logo_etag`` (lowercase hex sha256 of the
 stored data URL), never the image itself, so callers compare
 ``sha256(logo)`` with ``logo_etag`` to stay idempotent.
+
+Warpgate 0.31 moves the logo out of ``PUT /parameters`` to its own
+``PUT /parameters/logo`` (set) and ``DELETE /parameters/logo`` (clear)
+endpoints, and adds ``serve_through_warpgate`` to the S3 recordings storage.
+The stored S3 ``secret_access_key`` is now returned blank instead of ``null``.
 """
 
 from __future__ import annotations
@@ -78,7 +83,6 @@ PARAMETER_FIELDS = (
     "lp_user_lockout_duration_seconds",
     "lp_user_exempt_admins",
     "banner",
-    "logo",
     "web_clients_enabled",
     "web_auth_max_age_seconds",
     "web_approval_grace_period_seconds",
@@ -146,3 +150,13 @@ def update_parameters(client, values: dict[str, Any]) -> None:
     """
     body = {k: v for k, v in values.items() if k in PARAMETER_FIELDS and v is not None}
     client._request("PUT", "/parameters", body)
+
+
+def set_logo(client, logo: str) -> None:
+    """Replaces the custom logo (image data URL, Warpgate >= 0.31)."""
+    client._request("PUT", "/parameters/logo", {"logo": logo})
+
+
+def delete_logo(client) -> None:
+    """Removes the custom logo (Warpgate >= 0.31)."""
+    client._request("DELETE", "/parameters/logo")

@@ -153,11 +153,11 @@ options:
     sso_credentials:
         description:
             - List of SSO credentials to manage for the user.
-            - Each item is a dict with C(email) (required) and optional C(provider).
+            - Each item is a dict with C(email) and/or C(subject), and an optional C(provider).
             - The module enforces the exact list (adds missing, updates changed, removes extras).
             - An empty list removes all SSO credentials. If not provided, existing ones are left unchanged.
-            - Identity is matched on C(email) + C(provider). Two credentials with the same email but
-              different providers are treated as distinct.
+            - Identity is matched on C(email) + C(subject) + C(provider). Two credentials with the same
+              email but different providers are treated as distinct.
         type: list
         elements: dict
         required: false
@@ -165,8 +165,16 @@ options:
             email:
                 description:
                     - Email used by the SSO identity (must match the C(email) claim returned by the IdP).
+                    - Required unless C(subject) is set.
                 type: str
-                required: true
+                required: false
+            subject:
+                description:
+                    - Subject (C(sub) claim) of the SSO identity, for providers configured
+                      with C(match_by=subject) (Warpgate >= 0.31).
+                    - Required unless C(email) is set.
+                type: str
+                required: false
             provider:
                 description:
                     - Name of the configured SSO provider (as declared in Warpgate's C(sso_providers)).
@@ -236,6 +244,8 @@ EXAMPLES = """
     sso_credentials:
       - provider: "microsoft"
         email: "eugene@example.com"
+      - provider: "keycloak"
+        subject: "f3b0c1d2-6a7e-4f1b-9c2d-0e1f2a3b4c5d"
     roles:
       - "developers"
       - "admin"
@@ -335,6 +345,7 @@ from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client.
     get_public_key_credentials,
     get_sso_credentials,
     update_public_key_credential,
+    update_sso_credential,
 )
 from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client.role import (
     add_user_role,
@@ -615,12 +626,21 @@ def manage_public_key_credentials(
     return changed, managed_creds
 
 
+def _sso_result(cred):
+    return {
+        "id": cred.id,
+        "provider": cred.provider,
+        "email": cred.email,
+        "subject": cred.subject,
+    }
+
+
 def manage_sso_credentials(
     client, user_id, desired_creds, module, changed_before=False, result=None
 ):
     """
     Manages SSO credentials for a user.
-    Ensures the user has exactly the specified (provider, email) pairs
+    Ensures the user has exactly the specified (provider, email, subject) entries
     (adds missing, updates changed, removes extras).
     Passing an empty list removes every SSO credential.
     Returns tuple (changed, list of managed credentials).
@@ -640,55 +660,93 @@ def manage_sso_credentials(
             status_code=e.status_code,
         )
 
-    # Index existing credentials by (provider, email) for deterministic matching.
+    # Index existing credentials by (provider, email, subject) for deterministic matching.
     # Warpgate treats a null provider as a wildcard, so normalize "" → "" and keep it as a key.
-    def _key(provider, email):
-        return ((provider or "").strip(), (email or "").strip())
+    def _key(provider, email, subject):
+        return (
+            (provider or "").strip(),
+            (email or "").strip(),
+            (subject or "").strip(),
+        )
 
     desired_by_key = {
-        _key(spec.get("provider"), spec["email"]): spec for spec in desired_creds
+        _key(spec.get("provider"), spec.get("email"), spec.get("subject")): spec
+        for spec in desired_creds
     }
     existing_by_key = {}
     creds_to_remove = []
     for cred in existing_creds:
-        key = _key(cred.provider, cred.email)
+        key = _key(cred.provider, cred.email, cred.subject)
         if key in desired_by_key and key not in existing_by_key:
             existing_by_key[key] = cred
         else:
             creds_to_remove.append(cred)
 
+    # Warpgate >= 0.31 enforces a unique (provider, subject): a credential
+    # keeping its subject must be updated in place, not re-added.
+    removable_by_subject = {
+        (k[0], k[2]): cred
+        for cred in creds_to_remove
+        for k in [_key(cred.provider, cred.email, cred.subject)]
+        if k[2]
+    }
+
     for key, spec in desired_by_key.items():
-        email = spec["email"]
-        provider = (spec.get("provider") or "").strip()
+        provider, email, subject = key
         if key in existing_by_key:
-            # (provider, email) already matches — nothing to update.
+            # (provider, email, subject) already matches — nothing to update.
             cred = existing_by_key[key]
-            managed_creds.append(
-                {"id": cred.id, "provider": cred.provider, "email": cred.email}
-            )
+            managed_creds.append(_sso_result(cred))
+            continue
+
+        same_subject = removable_by_subject.pop((provider, subject), None)
+        if same_subject is not None:
+            creds_to_remove.remove(same_subject)
+            if not module.check_mode:
+                try:
+                    updated = update_sso_credential(
+                        client, user_id, same_subject.id, email, provider, subject
+                    )
+                    _mark_changed(result)
+                    managed_creds.append(_sso_result(updated))
+                except WarpgateAPIError as e:
+                    module.fail_json(
+                        changed=changed_before or changed,
+                        msg=f"Failed to update SSO credential (provider={provider}, email={email}, subject={subject}): {e.message}",
+                        status_code=e.status_code,
+                    )
+            else:
+                managed_creds.append(
+                    {
+                        "id": same_subject.id,
+                        "provider": provider,
+                        "email": email,
+                        "subject": subject,
+                    }
+                )
+            changed = True
             continue
 
         if not module.check_mode:
             try:
-                new_cred = add_sso_credential(client, user_id, email, provider)
+                new_cred = add_sso_credential(client, user_id, email, provider, subject)
                 changed = True
                 _mark_changed(result)
-                managed_creds.append(
-                    {
-                        "id": new_cred.id,
-                        "provider": new_cred.provider,
-                        "email": new_cred.email,
-                    }
-                )
+                managed_creds.append(_sso_result(new_cred))
             except WarpgateAPIError as e:
                 module.fail_json(
                     changed=changed_before or changed,
-                    msg=f"Failed to add SSO credential (provider={provider}, email={email}): {e.message}",
+                    msg=f"Failed to add SSO credential (provider={provider}, email={email}, subject={subject}): {e.message}",
                     status_code=e.status_code,
                 )
         else:
             managed_creds.append(
-                {"id": "new-sso-credential-id", "provider": provider, "email": email}
+                {
+                    "id": "new-sso-credential-id",
+                    "provider": provider,
+                    "email": email,
+                    "subject": subject,
+                }
             )
         changed = True
 
@@ -702,7 +760,7 @@ def manage_sso_credentials(
                 except WarpgateAPIError as e:
                     module.fail_json(
                         changed=changed_before or changed,
-                        msg=f"Failed to delete SSO credential (provider={cred.provider}, email={cred.email}): {e.message}",
+                        msg=f"Failed to delete SSO credential (provider={cred.provider}, email={cred.email}, subject={cred.subject}): {e.message}",
                         status_code=e.status_code,
                     )
         changed = True
@@ -873,7 +931,8 @@ def main():
             elements="dict",
             required=False,
             options=dict(
-                email=dict(type="str", required=True),
+                email=dict(type="str", required=False),
+                subject=dict(type="str", required=False),
                 provider=dict(type="str", required=False, default=""),
             ),
         ),
@@ -908,6 +967,14 @@ def main():
     update_password = module.params["update_password"]
     public_key_credentials = module.params["public_key_credentials"]
     sso_credentials = module.params["sso_credentials"]
+    for spec in sso_credentials or []:
+        if (
+            not (spec.get("email") or "").strip()
+            and not (spec.get("subject") or "").strip()
+        ):
+            module.fail_json(
+                msg="Each sso_credentials item needs an email or a subject"
+            )
     roles = module.params["roles"]
     admin_roles = module.params.get("admin_roles")
     state = module.params["state"]
@@ -1138,12 +1205,7 @@ def main():
                     try:
                         existing_sso = get_sso_credentials(client, user_id)
                         result["sso_credentials"] = [
-                            {
-                                "id": cred.id,
-                                "provider": cred.provider,
-                                "email": cred.email,
-                            }
-                            for cred in existing_sso
+                            _sso_result(cred) for cred in existing_sso
                         ]
                     except WarpgateAPIError:
                         result["sso_credentials"] = []
@@ -1374,7 +1436,8 @@ def main():
                             {
                                 "id": "new-sso-credential-id",
                                 "provider": c.get("provider") or "",
-                                "email": c["email"],
+                                "email": c.get("email") or "",
+                                "subject": c.get("subject") or "",
                             }
                             for c in sso_credentials
                         ]

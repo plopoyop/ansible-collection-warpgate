@@ -230,8 +230,10 @@ options:
             - The module compares C(sha256(logo)) against the server's
               C(logo_etag) and only sends the image when it differs, so an
               unchanged logo is idempotent.
-            - Clearing the logo is not supported here (an empty string is
-              rejected by the server); use the admin UI to remove it.
+            - Set to an empty string to remove the custom logo
+              (Warpgate >= 0.31).
+            - Warpgate >= 0.31 is required; the logo is sent to the dedicated
+              C(/parameters/logo) endpoint.
         type: str
     web_clients_enabled:
         description:
@@ -320,6 +322,12 @@ options:
             scratch_path:
                 description: Local directory buffering recordings before upload.
                 type: str
+            serve_through_warpgate:
+                description:
+                    - Stream recordings through Warpgate instead of redirecting
+                      the browser to a presigned URL (Warpgate >= 0.31).
+                    - Needed when the browser cannot reach the bucket.
+                type: bool
             credentials:
                 description: S3 credentials.
                 type: dict
@@ -406,6 +414,12 @@ EXAMPLES = """
       kind: "S3"
       bucket: "warpgate-recordings"
       region: "eu-west-1"
+
+- name: Remove the custom logo (Warpgate 0.31)
+  plopoyop.warpgate.warpgate_parameters:
+    host: "https://warpgate.example.com"
+    token: "{{ warpgate_api_token }}"
+    logo: ""
 """
 
 RETURN = """
@@ -426,7 +440,9 @@ from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client 
 from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client.parameters import (
     PARAMETER_FIELDS,
     PASSWORD_POLICY_FIELDS,
+    delete_logo,
     get_parameters,
+    set_logo,
     update_parameters,
 )
 
@@ -455,6 +471,26 @@ def _drop_none(value):
     return value
 
 
+def _storage_comparable(storage):
+    """Drop the values Warpgate 0.31 echoes for unset fields: the blanked
+    ``secret_access_key`` and the default ``serve_through_warpgate: false``."""
+    storage = _drop_none(storage)
+    if not isinstance(storage, dict):
+        return storage
+    if storage.get("serve_through_warpgate") is False:
+        del storage["serve_through_warpgate"]
+    credentials = storage.get("credentials")
+    if isinstance(credentials, dict) and credentials.get("secret_access_key") == "":
+        storage["credentials"] = {
+            k: v for k, v in credentials.items() if k != "secret_access_key"
+        }
+    return storage
+
+
+def _parameters_to_update(desired, current):
+    return any(desired.get(field) != current.get(field) for field in PARAMETER_FIELDS)
+
+
 def build_desired_parameters(module, current):
     """Merges module parameters over the current server values.
 
@@ -464,7 +500,7 @@ def build_desired_parameters(module, current):
     (the server echoes every protocol back, including the unset ones as
     ``null``, so a plain overlay would never be idempotent). ``logo`` is only
     set when its sha256 differs from the server's ``logo_etag`` so an unchanged
-    logo does not report a change.
+    logo does not report a change; an empty ``logo`` clears ``logo_etag``.
     """
     desired = dict(current)
     for field in PARAMETER_FIELDS:
@@ -482,15 +518,19 @@ def build_desired_parameters(module, current):
             merged_policy = dict(current.get("default_credential_policy") or {})
             merged_policy.update(value)
             desired[field] = merged_policy
-        elif field == "logo":
-            if _logo_etag(value) != current.get("logo_etag"):
-                desired[field] = value
         elif field == "recordings_storage":
             value = _drop_none(value)
-            if value != _drop_none(current.get(field)):
+            if _storage_comparable(value) != _storage_comparable(current.get(field)):
                 desired[field] = value
         else:
             desired[field] = value
+
+    logo = module.params.get("logo")
+    if logo == "":
+        desired["logo_etag"] = None
+    elif logo is not None and _logo_etag(logo) != current.get("logo_etag"):
+        desired["logo"] = logo
+        desired["logo_etag"] = _logo_etag(logo)
     return desired
 
 
@@ -588,6 +628,7 @@ def main():
                 path_style=dict(type="bool"),
                 prefix=dict(type="str"),
                 scratch_path=dict(type="str"),
+                serve_through_warpgate=dict(type="bool"),
                 credentials=dict(
                     type="dict",
                     options=dict(
@@ -646,7 +687,12 @@ def main():
                 "after": _sanitize_params(desired),
             }
             if not module.check_mode:
-                update_parameters(client, desired)
+                if _parameters_to_update(desired, current):
+                    update_parameters(client, desired)
+                if "logo" in desired:
+                    set_logo(client, desired["logo"])
+                elif current.get("logo_etag") and desired.get("logo_etag") is None:
+                    delete_logo(client)
         result["parameters"] = _sanitize_params(desired)
 
         module.exit_json(**result)

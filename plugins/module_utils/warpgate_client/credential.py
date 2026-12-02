@@ -92,18 +92,22 @@ class PublicKeyCredential:
 class SsoCredential:
     """Represents an SSO credential for a user"""
 
-    def __init__(self, id: str = "", provider: str = "", email: str = ""):
+    def __init__(
+        self, id: str = "", provider: str = "", email: str = "", subject: str = ""
+    ):
         self.id = id
         self.provider = provider
         self.email = email
+        self.subject = subject
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SsoCredential":
         """Create an SsoCredential from a dictionary"""
         return cls(
             id=data.get("id", ""),
-            provider=data.get("provider", ""),
-            email=data.get("email", ""),
+            provider=data.get("provider") or "",
+            email=data.get("email") or "",
+            subject=data.get("subject") or "",
         )
 
 
@@ -259,8 +263,19 @@ def get_sso_credentials(client, user_id: str) -> list[SsoCredential]:
     return [SsoCredential.from_dict(cred) for cred in response]
 
 
+def _sso_body(email: str, provider: str, subject: str) -> dict[str, Any]:
+    body: dict[str, Any] = {}
+    if email:
+        body["email"] = email
+    if provider:
+        body["provider"] = provider
+    if subject:
+        body["subject"] = subject
+    return body
+
+
 def add_sso_credential(
-    client, user_id: str, email: str, provider: str = ""
+    client, user_id: str, email: str = "", provider: str = "", subject: str = ""
 ) -> SsoCredential:
     """
     Adds an SSO credential to the specified user.
@@ -268,15 +283,15 @@ def add_sso_credential(
     Args:
         client: WarpgateClient instance
         user_id: User ID
-        email: Email address for SSO (required)
+        email: Email address matched against the IdP ``email`` claim
         provider: Optional SSO provider name (omitted from payload when empty)
+        subject: IdP ``sub`` claim, for providers with ``match_by: subject``
+            (Warpgate >= 0.31). At least one of email and subject is required.
 
     Returns:
         Created SsoCredential object
     """
-    body: dict[str, Any] = {"email": email}
-    if provider:
-        body["provider"] = provider
+    body = _sso_body(email, provider, subject)
     response = client._request(
         "POST", f"/users/{path_segment(user_id)}/credentials/sso", body
     )
@@ -284,7 +299,12 @@ def add_sso_credential(
 
 
 def update_sso_credential(
-    client, user_id: str, credential_id: str, email: str, provider: str = ""
+    client,
+    user_id: str,
+    credential_id: str,
+    email: str = "",
+    provider: str = "",
+    subject: str = "",
 ) -> SsoCredential:
     """
     Updates an existing SSO credential.
@@ -293,15 +313,14 @@ def update_sso_credential(
         client: WarpgateClient instance
         user_id: User ID
         credential_id: Credential ID to update
-        email: Updated email address (required)
+        email: Updated email address
         provider: Optional updated SSO provider name
+        subject: Updated IdP ``sub`` claim (Warpgate >= 0.31)
 
     Returns:
         Updated SsoCredential object
     """
-    body: dict[str, Any] = {"email": email}
-    if provider:
-        body["provider"] = provider
+    body = _sso_body(email, provider, subject)
     response = client._request(
         "PUT",
         f"/users/{path_segment(user_id)}/credentials/sso/{path_segment(credential_id)}",
