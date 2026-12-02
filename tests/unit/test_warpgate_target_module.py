@@ -528,6 +528,43 @@ class TestManageTargetRoles:
         # 409 was skipped, nothing was actually_added
         assert changed is False
 
+    def test_409_already_assigned_031_skipped(self, mock_client, mock_module):
+        with patch(
+            "warpgate_target.add_target_role",
+            side_effect=WarpgateAPIError(
+                409,
+                '"the role is already assigned"',
+                details="the role is already assigned",
+            ),
+        ):
+            changed, _result = warpgate_target.manage_target_roles(
+                mock_client,
+                "t1",
+                ["r1", "r2"],
+                mock_module,
+                current_role_ids_from_target=["r1"],
+            )
+        assert changed is False
+
+    def test_409_gitops_owned_target_fails(self, mock_client, mock_module):
+        with (
+            patch(
+                "warpgate_target.add_target_role",
+                side_effect=WarpgateAPIError(
+                    409, '"managed by GitOps"', details="managed by GitOps"
+                ),
+            ),
+            pytest.raises(SystemExit),
+        ):
+            warpgate_target.manage_target_roles(
+                mock_client,
+                "t1",
+                ["r1", "r2"],
+                mock_module,
+                current_role_ids_from_target=["r1"],
+            )
+        assert "managed by GitOps" in mock_module.fail_json.call_args[1]["msg"]
+
     def test_fallback_to_get_target_roles(self, mock_client, mock_module):
         """When current_role_ids_from_target is empty, falls back to API."""
         roles = [Role(id="r1", name="dev")]

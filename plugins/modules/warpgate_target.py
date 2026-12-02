@@ -843,7 +843,11 @@ def manage_target_roles(
                     if result is not None:
                         result["changed"] = True
                 except WarpgateAPIError as e:
-                    if e.status_code == 409:
+                    # Warpgate >= 0.31 also answers 409 "managed by <provider>"
+                    # for GitOps-owned targets.
+                    if e.status_code == 409 and not str(e.details or "").startswith(
+                        "managed by"
+                    ):
                         continue  # Already assigned
                     module.fail_json(
                         msg=f"Failed to add role {role_id} to target: {e.message}",
