@@ -109,8 +109,9 @@ Warpgate global parameters (v0.24+). Only the keys you set are changed;
 the other parameters keep their current server-side value.
 See the warpgate_parameters module documentation for the full key list,
 including the login-protection (v0.26), banner / web-client /
-session-recording (v0.27), MFA / session-approval (v0.29) and the custom
-logo (v0.31+, an empty string removes it) parameters.
+session-recording (v0.27), MFA / session-approval (v0.29), the custom
+logo (v0.31+, an empty string removes it) and the GitOps (gitops_*,
+update_secrets, v0.31+) parameters.
 
 **_Type:_** dict<br />
 

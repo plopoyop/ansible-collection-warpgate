@@ -345,6 +345,76 @@ options:
                     secret_access_key:
                         description: S3 secret access key (C(Static) only).
                         type: str
+    gitops_source:
+        description:
+            - Where the GitOps provider reads its resource files from
+              (Warpgate >= 0.31).
+            - V(Git) reads a repository, V(Directory) a local directory, and
+              V(Disabled) removes the source.
+        type: dict
+        suboptions:
+            kind:
+                description: Source type.
+                type: str
+                required: true
+                choices: ["Git", "Directory", "Disabled"]
+            url:
+                description: C(https://) repository URL without credentials (V(Git) only).
+                type: str
+            reference:
+                description: Branch, tag, full ref name or commit (V(Git) only).
+                type: str
+            username:
+                description:
+                    - Repository user (V(Git) only). Without it a password or
+                      token is sent as user C(git).
+                type: str
+            password:
+                description:
+                    - Repository password or access token, inline or a
+                      C(secret://) reference (V(Git) only).
+                    - An inline value is never returned by the server, see
+                      O(update_secrets). Omit it to keep the stored one while
+                      the URL is unchanged.
+                type: str
+            path:
+                description:
+                    - Directory holding the files. For V(Git), relative to the
+                      repository root (the root when omitted); for
+                      V(Directory), a path on the Warpgate host.
+                type: str
+    gitops_prune:
+        description:
+            - Delete GitOps-managed resources that are no longer in the source
+              (Warpgate >= 0.31).
+        type: bool
+    gitops_sync_on_startup:
+        description:
+            - Sync the GitOps source when Warpgate starts (Warpgate >= 0.31).
+        type: bool
+    gitops_sync_interval_seconds:
+        description:
+            - Periodic GitOps sync interval in seconds (Warpgate >= 0.31).
+            - V(0) disables periodic syncs (startup and on-demand syncs only).
+        type: int
+    gitops_webhook_secret:
+        description:
+            - Secret authenticating pushes to the C(/@warpgate/api/gitops/webhook)
+              endpoint, 16 to 255 characters (Warpgate >= 0.31).
+            - An empty string turns the webhook off. The server never returns
+              the secret, see O(update_secrets).
+        type: str
+    update_secrets:
+        description:
+            - When to send the write-only GitOps secrets (O(gitops_webhook_secret)
+              and an inline O(gitops_source.password)).
+            - V(on_create) sends them only when the server has none stored (or,
+              for the password, when the repository URL changes), so the task
+              stays idempotent. V(always) sends them on every run and always
+              reports a change.
+        type: str
+        choices: ["on_create", "always"]
+        default: "on_create"
     insecure:
         description:
             - Disables SSL certificate verification
@@ -414,6 +484,19 @@ EXAMPLES = """
       kind: "S3"
       bucket: "warpgate-recordings"
       region: "eu-west-1"
+
+- name: Sync resources from a Git repository with GitOps (Warpgate 0.31)
+  plopoyop.warpgate.warpgate_parameters:
+    host: "https://warpgate.example.com"
+    token: "{{ warpgate_api_token }}"
+    gitops_source:
+      kind: "Git"
+      url: "https://git.example.com/infra/warpgate.git"
+      reference: "main"
+      path: "resources"
+      password: "{{ git_token }}"
+    gitops_sync_interval_seconds: 300
+    gitops_webhook_secret: "{{ gitops_webhook_secret }}"
 
 - name: Remove the custom logo (Warpgate 0.31)
   plopoyop.warpgate.warpgate_parameters:
@@ -485,6 +568,87 @@ def _storage_comparable(storage):
             k: v for k, v in credentials.items() if k != "secret_access_key"
         }
     return storage
+
+
+MASK = "********"
+
+
+def _git_password_is_inline(password):
+    return bool(password) and not password.startswith("secret://")
+
+
+def _source_comparable(source):
+    source = _drop_none(source) or {}
+    password = source.get("password")
+    if password and not _git_password_is_inline(password):
+        return source
+    return {k: v for k, v in source.items() if k != "password"}
+
+
+def build_gitops_update(module, current):
+    """GitOps fields to send (Warpgate >= 0.31), ``None`` values clearing them.
+
+    The inline Git password and the webhook secret are write-only, so with
+    ``update_secrets=on_create`` they are only sent when nothing is stored yet
+    (or, for the password, when the repository URL changes).
+    """
+    always = module.params.get("update_secrets") == "always"
+    update = {}
+
+    for field in ("gitops_prune", "gitops_sync_on_startup"):
+        value = module.params.get(field)
+        if value is not None and value != current.get(field):
+            update[field] = value
+
+    interval = module.params.get("gitops_sync_interval_seconds")
+    if interval is not None:
+        interval = interval or None
+        if interval != current.get("gitops_sync_interval_seconds"):
+            update["gitops_sync_interval_seconds"] = interval
+
+    secret = module.params.get("gitops_webhook_secret")
+    if secret == "":
+        if current.get("gitops_webhook_secret_set"):
+            update["gitops_webhook_secret"] = None
+    elif secret is not None and (
+        always or not current.get("gitops_webhook_secret_set")
+    ):
+        update["gitops_webhook_secret"] = secret
+
+    source = module.params.get("gitops_source")
+    if source is not None:
+        current_source = current.get("gitops_source")
+        if source["kind"] == "Disabled":
+            if current_source is not None:
+                update["gitops_source"] = None
+        else:
+            fields = ("url", "reference", "username", "password", "path")
+            if source["kind"] == "Directory":
+                fields = ("path",)
+            desired = {"kind": source["kind"]}
+            desired.update({k: source[k] for k in fields if source.get(k) is not None})
+            password = desired.get("password")
+            same_url = (current_source or {}).get("url") == desired.get("url")
+            send_password = _git_password_is_inline(password) and (
+                always or not current.get("gitops_git_password_set") or not same_url
+            )
+            if not send_password and _git_password_is_inline(password):
+                desired["password"] = ""
+            if send_password or _source_comparable(desired) != _source_comparable(
+                current_source
+            ):
+                update["gitops_source"] = desired
+    return update
+
+
+def _masked_gitops(update):
+    masked = dict(update)
+    if masked.get("gitops_webhook_secret"):
+        masked["gitops_webhook_secret"] = MASK
+    source = masked.get("gitops_source")
+    if source and _git_password_is_inline(source.get("password")):
+        masked["gitops_source"] = dict(source, password=MASK)
+    return masked
 
 
 def _parameters_to_update(desired, current):
@@ -641,6 +805,31 @@ def main():
                 ),
             ),
         ),
+        gitops_source=dict(
+            type="dict",
+            required=False,
+            options=dict(
+                kind=dict(
+                    type="str", required=True, choices=["Git", "Directory", "Disabled"]
+                ),
+                url=dict(type="str"),
+                reference=dict(type="str"),
+                username=dict(type="str"),
+                password=dict(type="str", no_log=True),
+                path=dict(type="str"),
+            ),
+            required_if=[
+                ("kind", "Git", ("url", "reference")),
+                ("kind", "Directory", ("path",)),
+            ],
+        ),
+        gitops_prune=dict(type="bool", required=False),
+        gitops_sync_on_startup=dict(type="bool", required=False),
+        gitops_sync_interval_seconds=dict(type="int", required=False),
+        gitops_webhook_secret=dict(type="str", required=False, no_log=True),
+        update_secrets=dict(
+            type="str", default="on_create", choices=["on_create", "always"]
+        ),
         insecure=dict(type="bool", default=False),
         timeout=dict(type="int", default=30),
     )
@@ -679,21 +868,23 @@ def main():
 
         current = get_parameters(client)
         desired = build_desired_parameters(module, current)
+        gitops = build_gitops_update(module, current)
+        shown = dict(_sanitize_params(desired), **_masked_gitops(gitops))
 
-        if desired != current:
+        if desired != current or gitops:
             result["changed"] = True
             result["diff"] = {
                 "before": _sanitize_params(current),
-                "after": _sanitize_params(desired),
+                "after": shown,
             }
             if not module.check_mode:
-                if _parameters_to_update(desired, current):
-                    update_parameters(client, desired)
+                if _parameters_to_update(desired, current) or gitops:
+                    update_parameters(client, desired, gitops)
                 if "logo" in desired:
                     set_logo(client, desired["logo"])
                 elif current.get("logo_etag") and desired.get("logo_etag") is None:
                     delete_logo(client)
-        result["parameters"] = _sanitize_params(desired)
+        result["parameters"] = shown
 
         module.exit_json(**result)
 

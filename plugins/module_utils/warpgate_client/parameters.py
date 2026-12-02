@@ -38,6 +38,11 @@ Warpgate 0.31 moves the logo out of ``PUT /parameters`` to its own
 ``PUT /parameters/logo`` (set) and ``DELETE /parameters/logo`` (clear)
 endpoints, and adds ``serve_through_warpgate`` to the S3 recordings storage.
 The stored S3 ``secret_access_key`` is now returned blank instead of ``null``.
+It also adds the GitOps settings (``gitops_*``). The Git password and the
+webhook secret are write-only: ``GET`` blanks the inline password and only
+reports ``gitops_git_password_set`` / ``gitops_webhook_secret_set``. A blank
+password on update keeps the stored one while the URL is unchanged, and
+``null`` clears a nullable setting.
 """
 
 from __future__ import annotations
@@ -94,6 +99,15 @@ PARAMETER_FIELDS = (
     "recordings_storage",
 )
 
+# GitOps settings (Warpgate >= 0.31), sent only when explicitly changed.
+GITOPS_FIELDS = (
+    "gitops_source",
+    "gitops_prune",
+    "gitops_sync_on_startup",
+    "gitops_sync_interval_seconds",
+    "gitops_webhook_secret",
+)
+
 # Sub-fields of the password_policy object (PasswordPolicy schema).
 PASSWORD_POLICY_FIELDS = (
     "min_length",
@@ -134,7 +148,9 @@ def get_parameters(client) -> dict[str, Any]:
     return client._request("GET", "/parameters")
 
 
-def update_parameters(client, values: dict[str, Any]) -> None:
+def update_parameters(
+    client, values: dict[str, Any], gitops: dict[str, Any] | None = None
+) -> None:
     """
     Updates the global parameters in Warpgate.
 
@@ -147,8 +163,10 @@ def update_parameters(client, values: dict[str, Any]) -> None:
     Args:
         client: WarpgateClient instance
         values: Full parameters object to send (unknown keys are dropped)
+        gitops: GitOps fields to change, sent as is (``None`` clears them)
     """
     body = {k: v for k, v in values.items() if k in PARAMETER_FIELDS and v is not None}
+    body.update({k: v for k, v in (gitops or {}).items() if k in GITOPS_FIELDS})
     client._request("PUT", "/parameters", body)
 
 

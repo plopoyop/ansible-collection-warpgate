@@ -92,6 +92,12 @@
     analytics_normal: "{{ warpgate_parameters.analytics_normal | default(omit) }}"
     recordings_enable: "{{ warpgate_parameters.recordings_enable | default(omit) }}"
     recordings_storage: "{{ warpgate_parameters.recordings_storage | default(omit) }}"
+    gitops_source: "{{ warpgate_parameters.gitops_source | default(omit) }}"
+    gitops_prune: "{{ warpgate_parameters.gitops_prune | default(omit) }}"
+    gitops_sync_on_startup: "{{ warpgate_parameters.gitops_sync_on_startup | default(omit) }}"
+    gitops_sync_interval_seconds: "{{ warpgate_parameters.gitops_sync_interval_seconds | default(omit) }}"
+    gitops_webhook_secret: "{{ warpgate_parameters.gitops_webhook_secret | default(omit) }}"
+    update_secrets: "{{ warpgate_parameters.update_secrets | default(omit) }}"
   when: warpgate_parameters | length > 0
 
 - name: Handle Warpgate roles
