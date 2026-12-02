@@ -60,7 +60,8 @@ options:
             - Resource documents to apply as the full desired state, instead of
               the configured source.
             - Warpgate refuses them for a sync while a GitOps source is
-              configured.
+              configured, but accepts them for a dry run, so check mode does
+              not catch that error.
         type: str
     insecure:
         description:
@@ -69,9 +70,12 @@ options:
         default: false
     timeout:
         description:
-            - Request timeout in seconds
+            - Request timeout in seconds.
+            - The sync waits for any sync already running, and fetching the
+              source can take up to 10 minutes. A sync that outlives the
+              timeout still completes on the server.
         type: int
-        default: 30
+        default: 600
 
 author:
     - Clément Hubert (@plopoyop)
@@ -107,8 +111,24 @@ sync:
         id:
             description: Sync ID
             type: str
+        provider:
+            description: The provider that ran the sync, with its C(id) and C(label)
+            type: dict
+        triggered_by:
+            description: What started it, C(Startup), C(Interval), C(Api), C(Webhook) or C(Cli)
+            type: str
         status:
-            description: Outcome, C(Applied), C(Unchanged) or C(Failed)
+            description:
+                - Outcome, C(Applied), C(Unchanged) or C(Failed).
+                - A sync that applies nothing and reaches the same revision as
+                  the latest one extends that row, so it can report the
+                  earlier C(Applied) status.
+            type: str
+        started_at:
+            description: When the sync (or the row it extends) started
+            type: str
+        checked_at:
+            description: When the source was last checked
             type: str
         revision:
             description: The commit, or a hash of the files
@@ -129,14 +149,23 @@ plan:
     description:
         - The planned changes, each with its resource C(kind), C(name),
           C(action) and changed C(fields). Credential values are never included.
-        - Only the changes that write something, in check mode or when the sync
-          applied changes.
+        - Only the changes that write something (C(create), C(update),
+          C(adopt) and C(delete)), in check mode or when the sync applied
+          changes.
     type: list
     elements: dict
     returned: always
 revision:
     description: The commit, or a hash of the files, the plan was made from.
     type: str
+    returned: in check mode
+source:
+    description: Where the files were read from.
+    type: str
+    returned: in check mode
+unchanged:
+    description: Number of resources the sync would leave unchanged.
+    type: int
     returned: in check mode
 """
 
@@ -152,11 +181,11 @@ from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client.
     sync_gitops,
 )
 
-UNCHANGED_ACTIONS = ("unchanged",)
+PENDING_ACTIONS = ("create", "update", "adopt", "delete")
 
 
 def _changes(plan):
-    return [c for c in plan or [] if c.get("action") not in UNCHANGED_ACTIONS]
+    return [c for c in plan or [] if c.get("action") in PENDING_ACTIONS]
 
 
 def main():
@@ -168,7 +197,7 @@ def main():
         force_prune=dict(type="bool", default=False),
         yaml=dict(type="str", required=False),
         insecure=dict(type="bool", default=False),
-        timeout=dict(type="int", default=30),
+        timeout=dict(type="int", default=600),
     )
 
     module = AnsibleModule(
@@ -212,6 +241,8 @@ def main():
                 changed=bool(dry_run.get("pending")),
                 plan=plan,
                 revision=dry_run.get("revision"),
+                source=dry_run.get("source"),
+                unchanged=dry_run.get("unchanged"),
             )
 
         sync = sync_gitops(client, force_prune, yaml)
@@ -227,7 +258,11 @@ def main():
                 sync=sync,
             )
 
-        changed = sync.get("status") == "Applied"
+        # An unchanged sync extends the latest row, possibly an Applied one;
+        # only a new row has checked_at == started_at.
+        changed = sync.get("status") == "Applied" and sync.get(
+            "checked_at"
+        ) == sync.get("started_at")
         plan = []
         if changed:
             try:

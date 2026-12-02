@@ -19,7 +19,7 @@ SYNC = {
     "triggered_by": "Api",
     "status": "Applied",
     "started_at": "2026-12-02T10:00:00Z",
-    "checked_at": "2026-12-02T10:00:01Z",
+    "checked_at": "2026-12-02T10:00:00Z",
     "source": "https://git.example.com/infra/warpgate.git@main",
     "revision": "abc123",
     "stats": {
@@ -37,7 +37,7 @@ SYNC = {
 
 PLAN = [
     {"kind": "Target", "name": "web", "action": "create", "fields": []},
-    {"kind": "Role", "name": "dev", "action": "unchanged", "fields": []},
+    {"kind": "Role", "name": "old", "action": "would_prune", "fields": []},
 ]
 
 
@@ -116,6 +116,18 @@ class TestGitopsSync:
         assert result["plan"] == [PLAN[0]]
         assert result["sync"]["revision"] == "abc123"
         client.logout.assert_called_once()
+
+    def test_repeated_sync_extending_applied_row_is_ok(self):
+        """Warpgate extends the latest (Applied) row when nothing changed."""
+        extended = dict(SYNC, checked_at="2026-12-02T11:00:00Z")
+        with (
+            patch("warpgate_gitops_sync.sync_gitops", return_value=extended),
+            patch("warpgate_gitops_sync.get_gitops_sync_plan") as mock_plan,
+        ):
+            result, mod, client = _run(warpgate_gitops_sync, _params())
+        assert result["changed"] is False
+        assert result["plan"] == []
+        mock_plan.assert_not_called()
 
     def test_unchanged_sync_is_ok(self):
         with (
@@ -197,6 +209,8 @@ class TestGitopsSync:
         assert result["changed"] is pending
         assert result["plan"] == [PLAN[0]]
         assert result["revision"] == "abc123"
+        assert result["source"] == "s"
+        assert result["unchanged"] == 1
 
     def test_check_mode_dry_run_error_fails(self):
         dry_run = {"source": "s", "unchanged": 0, "pending": False, "error": "boom"}
