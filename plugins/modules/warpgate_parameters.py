@@ -288,21 +288,29 @@ options:
     recordings_storage:
         description:
             - Where session recordings are stored (Warpgate >= 0.27). A tagged
-              object whose C(kind) discriminator is either C(Disk) (with a
-              C(path)) or C(S3) (with the bucket configuration).
-            - The server never returns the stored S3 secret, so passing a
-              configuration that contains C(secret_access_key) makes the task
-              report C(changed) on every run; omit the secret to keep the
-              stored one.
+              object whose C(kind) discriminator is C(Disk) (with a C(path)),
+              C(S3) (with the bucket configuration) or C(Azure) (Azure Blob
+              Storage, Warpgate >= 0.31).
+            - The server never returns the stored S3 C(secret_access_key) or
+              Azure C(client_secret), so passing one makes the task report
+              C(changed) on every run; omit it to keep the stored one. Warpgate
+              requires it again when the bucket, container, endpoint or
+              credentials change.
         type: dict
         suboptions:
             kind:
                 description: Storage backend.
                 type: str
                 required: true
-                choices: ["Disk", "S3"]
+                choices: ["Disk", "S3", "Azure"]
             path:
                 description: Recordings directory (C(Disk) only).
+                type: str
+            account:
+                description: Azure storage account name (C(Azure) only).
+                type: str
+            container:
+                description: Azure blob container (C(Azure) only).
                 type: str
             bucket:
                 description: S3 bucket name.
@@ -311,13 +319,15 @@ options:
                 description: S3 region.
                 type: str
             endpoint:
-                description: Custom endpoint for S3-compatible services (e.g. MinIO).
+                description:
+                    - Custom endpoint for S3-compatible services (e.g. MinIO), or
+                      the Azure service endpoint of a sovereign cloud.
                 type: str
             path_style:
                 description: Use path-style addressing, required by most S3-compatible services.
                 type: bool
             prefix:
-                description: Key prefix prepended to every object path.
+                description: Key (or blob name) prefix prepended to every object path.
                 type: str
             scratch_path:
                 description: Local directory buffering recordings before upload.
@@ -325,25 +335,40 @@ options:
             serve_through_warpgate:
                 description:
                     - Stream recordings through Warpgate instead of redirecting
-                      the browser to a presigned URL (Warpgate >= 0.31).
+                      the browser to a presigned (S3) or SAS (Azure) URL
+                      (Warpgate >= 0.31).
                     - Needed when the browser cannot reach the bucket.
                 type: bool
             credentials:
-                description: S3 credentials.
+                description: S3 or Azure credentials.
                 type: dict
                 suboptions:
                     mode:
                         description:
-                            - C(Auto) uses the ambient AWS credential chain,
-                              C(Static) uses the keys below.
+                            - For S3, C(Auto) uses the ambient AWS credential
+                              chain and C(Static) the keys below.
+                            - For Azure, C(ManagedIdentity) (optional
+                              C(client_id) of a user-assigned identity),
+                              C(WorkloadIdentity), C(ServicePrincipal)
+                              (C(tenant_id), C(client_id), C(client_secret)) or
+                              C(DeveloperTools) (Azure CLI).
                         type: str
                         required: true
-                        choices: ["Auto", "Static"]
+                        choices: ["Auto", "Static", "ManagedIdentity", "WorkloadIdentity", "ServicePrincipal", "DeveloperTools"]
                     access_key_id:
                         description: S3 access key ID (C(Static) only).
                         type: str
                     secret_access_key:
                         description: S3 secret access key (C(Static) only).
+                        type: str
+                    tenant_id:
+                        description: Azure directory (tenant) ID (C(ServicePrincipal) only).
+                        type: str
+                    client_id:
+                        description: Azure application or managed identity client ID.
+                        type: str
+                    client_secret:
+                        description: Azure client secret (C(ServicePrincipal) only).
                         type: str
     gitops_source:
         description:
@@ -488,6 +513,19 @@ EXAMPLES = """
       bucket: "warpgate-recordings"
       region: "eu-west-1"
 
+- name: Store recordings in Azure Blob Storage (Warpgate 0.31)
+  plopoyop.warpgate.warpgate_parameters:
+    host: "https://warpgate.example.com"
+    token: "{{ warpgate_api_token }}"
+    recordings_enable: true
+    recordings_storage:
+      kind: "Azure"
+      account: "mywarpgatestorage"
+      container: "recordings"
+      prefix: ""
+      credentials:
+        mode: "ManagedIdentity"
+
 - name: Sync resources from a Git repository with GitOps (Warpgate 0.31)
   plopoyop.warpgate.warpgate_parameters:
     host: "https://warpgate.example.com"
@@ -560,16 +598,18 @@ def _drop_none(value):
 
 def _storage_comparable(storage):
     """Drop the values Warpgate 0.31 echoes for unset fields: the blanked
-    ``secret_access_key`` and the default ``serve_through_warpgate: false``."""
+    S3 / Azure secrets and the default ``serve_through_warpgate: false``."""
     storage = _drop_none(storage)
     if not isinstance(storage, dict):
         return storage
     if storage.get("serve_through_warpgate") is False:
         del storage["serve_through_warpgate"]
     credentials = storage.get("credentials")
-    if isinstance(credentials, dict) and credentials.get("secret_access_key") == "":
+    if isinstance(credentials, dict):
         storage["credentials"] = {
-            k: v for k, v in credentials.items() if k != "secret_access_key"
+            k: v
+            for k, v in credentials.items()
+            if not (k in ("secret_access_key", "client_secret") and v == "")
         }
     return storage
 
@@ -841,8 +881,10 @@ def main():
             type="dict",
             required=False,
             options=dict(
-                kind=dict(type="str", required=True, choices=["Disk", "S3"]),
+                kind=dict(type="str", required=True, choices=["Disk", "S3", "Azure"]),
                 path=dict(type="str"),
+                account=dict(type="str"),
+                container=dict(type="str"),
                 bucket=dict(type="str"),
                 region=dict(type="str"),
                 endpoint=dict(type="str"),
@@ -854,10 +896,22 @@ def main():
                     type="dict",
                     options=dict(
                         mode=dict(
-                            type="str", required=True, choices=["Auto", "Static"]
+                            type="str",
+                            required=True,
+                            choices=[
+                                "Auto",
+                                "Static",
+                                "ManagedIdentity",
+                                "WorkloadIdentity",
+                                "ServicePrincipal",
+                                "DeveloperTools",
+                            ],
                         ),
                         access_key_id=dict(type="str"),
                         secret_access_key=dict(type="str", no_log=True),
+                        tenant_id=dict(type="str"),
+                        client_id=dict(type="str"),
+                        client_secret=dict(type="str", no_log=True),
                     ),
                 ),
             ),

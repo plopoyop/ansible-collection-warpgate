@@ -663,6 +663,110 @@ class TestParametersModule:
         assert result["changed"] is True
 
 
+AZURE_CURRENT = {
+    "kind": "Azure",
+    "account": "mywarpgatestorage",
+    "container": "recordings",
+    "endpoint": None,
+    "prefix": "",
+    "scratch_path": None,
+    "serve_through_warpgate": False,
+    "credentials": {
+        "mode": "ServicePrincipal",
+        "tenant_id": "tenant",
+        "client_id": "client",
+        "client_secret": "",
+    },
+}
+
+
+def _azure_param(**overrides):
+    storage = {
+        "kind": "Azure",
+        "path": None,
+        "account": "mywarpgatestorage",
+        "container": "recordings",
+        "bucket": None,
+        "region": None,
+        "endpoint": None,
+        "path_style": None,
+        "prefix": "",
+        "scratch_path": None,
+        "serve_through_warpgate": None,
+        "credentials": {
+            "mode": "ServicePrincipal",
+            "access_key_id": None,
+            "secret_access_key": None,
+            "tenant_id": "tenant",
+            "client_id": "client",
+            "client_secret": None,
+        },
+    }
+    storage.update(overrides)
+    return storage
+
+
+class TestAzureRecordingsStorage:
+    def _run(self, storage):
+        current = dict(CURRENT, recordings_storage=dict(AZURE_CURRENT))
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=current),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+        ):
+            result, mod = _run_module(_base_params(recordings_storage=storage))
+        return result, mock_update
+
+    def test_unchanged_azure_storage_is_idempotent(self):
+        result, mock_update = self._run(_azure_param())
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_container_change_is_sent(self):
+        result, mock_update = self._run(_azure_param(container="other"))
+        sent = mock_update.call_args[0][1]["recordings_storage"]
+        assert sent["container"] == "other"
+        assert sent["credentials"]["mode"] == "ServicePrincipal"
+        assert "access_key_id" not in sent["credentials"]
+        assert result["changed"] is True
+
+    def test_client_secret_reports_change(self):
+        credentials = dict(_azure_param()["credentials"], client_secret="s3cr3t")
+        result, mock_update = self._run(_azure_param(credentials=credentials))
+        sent = mock_update.call_args[0][1]["recordings_storage"]
+        assert sent["credentials"]["client_secret"] == "s3cr3t"
+        assert result["changed"] is True
+
+    def test_argument_spec_accepts_azure(self):
+        captured = {}
+
+        def fake_module(argument_spec, **kwargs):
+            captured.update(argument_spec)
+            raise SystemExit
+
+        with (
+            patch("warpgate_parameters.AnsibleModule", side_effect=fake_module),
+            pytest.raises(SystemExit),
+        ):
+            warpgate_parameters.main()
+        storage = {
+            "kind": "Azure",
+            "account": "a",
+            "container": "c",
+            "prefix": "",
+            "credentials": {
+                "mode": "ServicePrincipal",
+                "tenant_id": "t",
+                "client_id": "c",
+                "client_secret": "azure_DISTINCT_SECRET",
+            },
+        }
+        result = ArgumentSpecValidator(captured).validate(
+            {"host": "https://h", "token": "t", "recordings_storage": storage}
+        )
+        assert not result.error_messages
+        assert "azure_DISTINCT_SECRET" in result._no_log_values
+
+
 GIT_SOURCE = {
     "kind": "Git",
     "url": "https://git.example.com/infra/warpgate.git",
