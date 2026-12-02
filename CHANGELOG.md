@@ -1,6 +1,6 @@
 # Changelog
 
-## [3.1.0](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.0) (2026-12-01)
+## [3.1.0](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.0) (2026-12-02)
 
 [Full Changelog](https://github.com/plopoyop/ansible-collection-warpgate/compare/3.0.2...3.1.0)
 
@@ -15,6 +15,7 @@
 
 **Merged pull requests:**
 
+- feat\(modules\): support Warpgate 0.31 admin API [\#197](https://github.com/plopoyop/ansible-collection-warpgate/pull/197) ([plopoyop](https://github.com/plopoyop))
 - fix\(deps\): update git \(2.56.0 → 2.56.1\) [\#195](https://github.com/plopoyop/ansible-collection-warpgate/pull/195) ([plopoyop](https://github.com/plopoyop))
 - fix\(deps\): update prek \(0.5.10 → 0.5.11\) [\#191](https://github.com/plopoyop/ansible-collection-warpgate/pull/191) ([plopoyop](https://github.com/plopoyop))
 
