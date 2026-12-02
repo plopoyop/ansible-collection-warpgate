@@ -693,7 +693,7 @@ def _git_param(**overrides):
         "url": "https://git.example.com/infra/warpgate.git",
         "reference": "main",
         "username": None,
-        "password": "tok",
+        "password": "ghp_DISTINCT_TOKEN_123",
         "path": "resources",
     }
     source.update(overrides)
@@ -741,7 +741,7 @@ class TestGitopsParameters:
             _gitops_current(),
             gitops_source=_git_param(url="https://git.example.com/other.git"),
         )
-        assert gitops["gitops_source"]["password"] == "tok"
+        assert gitops["gitops_source"]["password"] == "ghp_DISTINCT_TOKEN_123"
         assert result["diff"]["after"]["gitops_source"]["password"] == "********"
 
     def test_password_sent_when_none_stored(self):
@@ -749,7 +749,7 @@ class TestGitopsParameters:
             _gitops_current(gitops_git_password_set=False),
             gitops_source=_git_param(),
         )
-        assert gitops["gitops_source"]["password"] == "tok"
+        assert gitops["gitops_source"]["password"] == "ghp_DISTINCT_TOKEN_123"
 
     def test_update_secrets_always(self):
         result, _update, gitops = self._run(
@@ -758,11 +758,11 @@ class TestGitopsParameters:
             gitops_webhook_secret="a-webhook-secret-16",
             update_secrets="always",
         )
-        assert gitops["gitops_source"]["password"] == "tok"
+        assert gitops["gitops_source"]["password"] == "ghp_DISTINCT_TOKEN_123"
         assert gitops["gitops_webhook_secret"] == "a-webhook-secret-16"
         assert result["parameters"]["gitops_webhook_secret"] == "********"
         assert "a-webhook-secret-16" not in str(result)
-        assert "'tok'" not in str(result)
+        assert "ghp_DISTINCT_TOKEN_123" not in str(result)
 
     def test_secret_reference_password_is_compared(self):
         current = _gitops_current(
@@ -826,3 +826,114 @@ class TestGitopsParameters:
         )
         mock_update.assert_not_called()
         assert result["changed"] is True
+
+    def test_omitted_password_keeps_secret_reference(self):
+        current = _gitops_current(
+            gitops_source=dict(GIT_SOURCE, password="secret://vault/kv/git#token")
+        )
+        result, mock_update, _gitops = self._run(
+            current, gitops_source=_git_param(password=None)
+        )
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_url_change_without_password_sends_none(self):
+        _result, _update, gitops = self._run(
+            _gitops_current(),
+            gitops_source=_git_param(
+                url="https://git.example.com/o.git", password=None
+            ),
+        )
+        assert "password" not in gitops["gitops_source"]
+
+    def test_webhook_secret_sent_when_none_stored(self):
+        _result, _update, gitops = self._run(
+            _gitops_current(gitops_webhook_secret_set=False),
+            gitops_webhook_secret="a-webhook-secret-16",
+        )
+        assert gitops == {"gitops_webhook_secret": "a-webhook-secret-16"}
+
+    def test_prune_and_startup_changes(self):
+        result, _update, gitops = self._run(
+            _gitops_current(), gitops_prune=True, gitops_sync_on_startup=False
+        )
+        assert gitops == {"gitops_prune": True, "gitops_sync_on_startup": False}
+        assert result["diff"]["before"]["gitops_prune"] is False
+        assert result["diff"]["after"]["gitops_prune"] is True
+
+    def test_directory_to_git_sends_password(self):
+        current = _gitops_current(
+            gitops_source={"kind": "Directory", "path": "/srv"},
+            gitops_git_password_set=False,
+        )
+        _result, _update, gitops = self._run(current, gitops_source=_git_param())
+        assert gitops["gitops_source"]["password"] == "ghp_DISTINCT_TOKEN_123"
+
+    def test_warpgate_030_fails(self):
+        result, mock_update, _gitops = self._run(dict(CURRENT), gitops_prune=True)
+        mock_update.assert_not_called()
+        assert result["msg"] == "The gitops_* options require Warpgate >= 0.31"
+
+    @pytest.mark.parametrize(
+        ("params", "message"),
+        [
+            ({"gitops_sync_interval_seconds": -1}, "must be >= 0"),
+            ({"gitops_webhook_secret": "short"}, "16 to 255"),
+            (
+                {"gitops_source": _git_param(url="https://u:p@git.example.com/a")},
+                "without credentials",
+            ),
+            ({"gitops_source": _git_param(url="http://git.example.com/a")}, "https://"),
+            ({"gitops_source": _git_param(path="/etc")}, "relative"),
+            ({"gitops_source": _git_param(path="a/.git")}, "relative"),
+            ({"gitops_source": _git_param(username="")}, "username"),
+            (
+                {
+                    "gitops_source": {
+                        "kind": "Directory",
+                        "url": "https://git.example.com/a",
+                        "path": "/srv",
+                    }
+                },
+                "url not supported with kind Directory",
+            ),
+        ],
+    )
+    def test_invalid_input_fails_before_api(self, params, message):
+        result, mock_update, _gitops = self._run(_gitops_current(), **params)
+        mock_update.assert_not_called()
+        assert message in result["msg"]
+
+
+class TestGitopsArgumentSpec:
+    def test_spec_validates_kind_and_masks_password(self):
+        captured = {}
+
+        def fake_module(argument_spec, **kwargs):
+            captured.update(argument_spec)
+            raise SystemExit
+
+        with (
+            patch("warpgate_parameters.AnsibleModule", side_effect=fake_module),
+            pytest.raises(SystemExit),
+        ):
+            warpgate_parameters.main()
+        validator = ArgumentSpecValidator(captured)
+        base = {"host": "https://h", "token": "t"}
+        missing = validator.validate(
+            dict(base, gitops_source={"kind": "Git", "url": "https://g/a"})
+        )
+        assert missing.error_messages
+        ok = validator.validate(
+            dict(
+                base,
+                gitops_source={
+                    "kind": "Git",
+                    "url": "https://g/a",
+                    "reference": "main",
+                    "password": "ghp_DISTINCT_TOKEN_123",
+                },
+            )
+        )
+        assert not ok.error_messages
+        assert "ghp_DISTINCT_TOKEN_123" in ok._no_log_values

@@ -376,6 +376,9 @@ options:
                     - An inline value is never returned by the server, see
                       O(update_secrets). Omit it to keep the stored one while
                       the URL is unchanged.
+                    - The stored password cannot be removed while the URL stays
+                      the same; set O(gitops_source.kind=Disabled) first, then
+                      the source again without it.
                 type: str
             path:
                 description:
@@ -513,6 +516,7 @@ parameters:
 """
 
 import hashlib
+import re
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client import (
@@ -585,6 +589,57 @@ def _source_comparable(source):
     return {k: v for k, v in source.items() if k != "password"}
 
 
+GITOPS_OPTIONS = (
+    "gitops_source",
+    "gitops_prune",
+    "gitops_sync_on_startup",
+    "gitops_sync_interval_seconds",
+    "gitops_webhook_secret",
+)
+
+
+def validate_gitops(module, current):
+    """Reject what Warpgate would refuse (or, before 0.31, silently ignore)."""
+    if all(module.params.get(o) is None for o in GITOPS_OPTIONS):
+        return
+    if "gitops_prune" not in current:
+        module.fail_json(msg="The gitops_* options require Warpgate >= 0.31")
+    interval = module.params.get("gitops_sync_interval_seconds")
+    if interval is not None and interval < 0:
+        module.fail_json(msg="gitops_sync_interval_seconds must be >= 0")
+    secret = module.params.get("gitops_webhook_secret")
+    if secret and not 16 <= len(secret) <= 255:
+        module.fail_json(msg="gitops_webhook_secret must be 16 to 255 characters")
+    source = module.params.get("gitops_source")
+    if not source:
+        return
+    kind = source["kind"]
+    extra = [
+        k
+        for k in ("url", "reference", "username", "password", "path")
+        if source.get(k) is not None
+        and not (kind == "Git" or (kind == "Directory" and k == "path"))
+    ]
+    if extra:
+        module.fail_json(
+            msg=f"gitops_source: {', '.join(extra)} not supported with kind {kind}"
+        )
+    if kind != "Git":
+        return
+    if not re.match(r"^(https|file)://[^@/]*(/.*)?$", source["url"]):
+        module.fail_json(
+            msg="gitops_source.url must be an https:// URL without credentials"
+        )
+    path = source.get("path")
+    if path is not None and not re.match(r"^[^/\\.][^/\\]*(/[^/\\.][^/\\]*)*$", path):
+        module.fail_json(
+            msg="gitops_source.path must be relative to the repository root, "
+            "without segments starting with a dot"
+        )
+    if source.get("username") == "":
+        module.fail_json(msg="gitops_source.username must not be empty")
+
+
 def build_gitops_update(module, current):
     """GitOps fields to send (Warpgate >= 0.31), ``None`` values clearing them.
 
@@ -634,9 +689,11 @@ def build_gitops_update(module, current):
             )
             if not send_password and _git_password_is_inline(password):
                 desired["password"] = ""
-            if send_password or _source_comparable(desired) != _source_comparable(
-                current_source
-            ):
+            compared_current = _source_comparable(current_source)
+            if not password and same_url:
+                # An omitted password keeps the stored one, reference included.
+                compared_current.pop("password", None)
+            if send_password or _source_comparable(desired) != compared_current:
                 update["gitops_source"] = desired
     return update
 
@@ -868,6 +925,7 @@ def main():
 
         current = get_parameters(client)
         desired = build_desired_parameters(module, current)
+        validate_gitops(module, current)
         gitops = build_gitops_update(module, current)
         shown = dict(_sanitize_params(desired), **_masked_gitops(gitops))
 
