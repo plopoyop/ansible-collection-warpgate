@@ -707,8 +707,10 @@ def _azure_param(**overrides):
 
 
 class TestAzureRecordingsStorage:
-    def _run(self, storage):
-        current = dict(CURRENT, recordings_storage=dict(AZURE_CURRENT))
+    def _run(self, storage, current_storage=None):
+        current = dict(
+            CURRENT, recordings_storage=dict(current_storage or AZURE_CURRENT)
+        )
         with (
             patch("warpgate_parameters.get_parameters", return_value=current),
             patch("warpgate_parameters.update_parameters") as mock_update,
@@ -735,6 +737,77 @@ class TestAzureRecordingsStorage:
         sent = mock_update.call_args[0][1]["recordings_storage"]
         assert sent["credentials"]["client_secret"] == "s3cr3t"
         assert result["changed"] is True
+
+    def test_change_without_secret_sends_blank_secret(self):
+        result, mock_update = self._run(_azure_param(prefix="wg/"))
+        sent = mock_update.call_args[0][1]["recordings_storage"]
+        assert sent["credentials"]["client_secret"] == ""
+        assert sent["prefix"] == "wg/"
+
+    @pytest.mark.parametrize(
+        ("credentials", "current_credentials"),
+        [
+            (
+                {"mode": "ManagedIdentity", "client_id": None},
+                {"mode": "ManagedIdentity", "client_id": None},
+            ),
+            (
+                {"mode": "ManagedIdentity", "client_id": "uami"},
+                {"mode": "ManagedIdentity", "client_id": "uami"},
+            ),
+            ({"mode": "WorkloadIdentity"}, {"mode": "WorkloadIdentity"}),
+            ({"mode": "DeveloperTools"}, {"mode": "DeveloperTools"}),
+        ],
+    )
+    def test_other_credential_modes_are_idempotent(
+        self, credentials, current_credentials
+    ):
+        result, mock_update = self._run(
+            _azure_param(credentials=credentials),
+            current_storage=dict(AZURE_CURRENT, credentials=current_credentials),
+        )
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    @pytest.mark.parametrize(
+        ("storage", "message"),
+        [
+            (_azure_param(prefix=None), "requires prefix"),
+            (_azure_param(bucket="b"), "does not support bucket"),
+            (
+                _azure_param(credentials={"mode": "Static", "access_key_id": "k"}),
+                "supports the credential modes",
+            ),
+            (
+                _azure_param(
+                    credentials={"mode": "WorkloadIdentity", "client_id": "c"}
+                ),
+                "does not support client_id",
+            ),
+            (
+                _azure_param(
+                    credentials={"mode": "ServicePrincipal", "client_id": "c"}
+                ),
+                "requires tenant_id",
+            ),
+            (
+                {
+                    "kind": "S3",
+                    "bucket": "b",
+                    "region": "r",
+                    "path_style": False,
+                    "prefix": "",
+                    "credentials": {"mode": "Static", "client_id": "c"},
+                },
+                "requires access_key_id",
+            ),
+            ({"kind": "Disk", "path": "/r", "bucket": "b"}, "does not support bucket"),
+        ],
+    )
+    def test_invalid_storage_fails_before_api(self, storage, message):
+        result, mock_update = self._run(storage)
+        mock_update.assert_not_called()
+        assert message in result["msg"]
 
     def test_argument_spec_accepts_azure(self):
         captured = {}

@@ -291,6 +291,10 @@ options:
               object whose C(kind) discriminator is C(Disk) (with a C(path)),
               C(S3) (with the bucket configuration) or C(Azure) (Azure Blob
               Storage, Warpgate >= 0.31).
+            - C(Disk) requires C(path). C(S3) requires C(bucket), C(region),
+              C(path_style), C(prefix) and C(credentials). C(Azure) requires
+              C(account), C(container), C(prefix) and C(credentials). Options
+              of another kind or credential mode are rejected.
             - The server never returns the stored S3 C(secret_access_key) or
               Azure C(client_secret), so passing one makes the task report
               C(changed) on every run; omit it to keep the stored one. Warpgate
@@ -307,10 +311,14 @@ options:
                 description: Recordings directory (C(Disk) only).
                 type: str
             account:
-                description: Azure storage account name (C(Azure) only).
+                description:
+                    - Azure storage account name, 3 to 24 lowercase letters and
+                      digits (C(Azure) only).
                 type: str
             container:
-                description: Azure blob container (C(Azure) only).
+                description:
+                    - Azure blob container, 3 to 63 lowercase letters, digits
+                      and hyphens (C(Azure) only).
                 type: str
             bucket:
                 description: S3 bucket name.
@@ -596,6 +604,63 @@ def _drop_none(value):
     return value
 
 
+# (required, optional) fields of each recordings_storage kind and credential mode.
+STORAGE_KINDS = {
+    "Disk": (("path",), ()),
+    "S3": (
+        ("bucket", "region", "path_style", "prefix", "credentials"),
+        ("endpoint", "scratch_path", "serve_through_warpgate"),
+    ),
+    "Azure": (
+        ("account", "container", "prefix", "credentials"),
+        ("endpoint", "scratch_path", "serve_through_warpgate"),
+    ),
+}
+STORAGE_CREDENTIAL_MODES = {
+    "S3": {
+        "Auto": ((), ()),
+        "Static": (("access_key_id",), ("secret_access_key",)),
+    },
+    "Azure": {
+        "ManagedIdentity": ((), ("client_id",)),
+        "WorkloadIdentity": ((), ()),
+        "ServicePrincipal": (("tenant_id", "client_id"), ("client_secret",)),
+        "DeveloperTools": ((), ()),
+    },
+}
+
+
+def _check_fields(module, where, value, required, optional):
+    missing = [f for f in required if value.get(f) is None]
+    unexpected = sorted(set(value) - set(required) - set(optional) - {"kind", "mode"})
+    if missing:
+        module.fail_json(msg=f"{where} requires {', '.join(missing)}")
+    if unexpected:
+        module.fail_json(msg=f"{where} does not support {', '.join(unexpected)}")
+
+
+def validate_recordings_storage(module, storage):
+    """``storage`` has its unset options dropped. Warpgate silently ignores
+    unknown fields, which would otherwise report a change on every run."""
+    kind = storage["kind"]
+    _check_fields(
+        module, f"recordings_storage kind {kind}", storage, *STORAGE_KINDS[kind]
+    )
+    if kind == "Disk":
+        return
+    credentials = storage["credentials"]
+    modes = STORAGE_CREDENTIAL_MODES[kind]
+    mode = credentials["mode"]
+    if mode not in modes:
+        module.fail_json(
+            msg=f"recordings_storage kind {kind} supports the credential modes "
+            f"{', '.join(modes)}"
+        )
+    _check_fields(
+        module, f"recordings_storage credentials mode {mode}", credentials, *modes[mode]
+    )
+
+
 def _storage_comparable(storage):
     """Drop the values Warpgate 0.31 echoes for unset fields: the blanked
     S3 / Azure secrets and the default ``serve_through_warpgate: false``."""
@@ -781,6 +846,11 @@ def build_desired_parameters(module, current):
             desired[field] = merged_policy
         elif field == "recordings_storage":
             value = _drop_none(value)
+            validate_recordings_storage(module, value)
+            credentials = value.get("credentials") or {}
+            if credentials.get("mode") == "ServicePrincipal":
+                # Required on the wire; blank keeps the stored secret.
+                credentials.setdefault("client_secret", "")
             if _storage_comparable(value) != _storage_comparable(current.get(field)):
                 desired[field] = value
         else:
