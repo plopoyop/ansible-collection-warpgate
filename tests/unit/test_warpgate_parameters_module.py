@@ -6,7 +6,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 import warpgate_parameters
 from ansible.module_utils.common.arg_spec import ArgumentSpecValidator
-from warpgate_client.parameters import get_parameters, update_parameters
+from warpgate_client.parameters import (
+    delete_logo,
+    get_parameters,
+    set_logo,
+    update_parameters,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -186,6 +191,23 @@ class TestParametersClient:
         body = mock_client._request.call_args[0][2]
         assert "rate_limit_bytes_per_second" not in body
 
+    def test_update_parameters_never_sends_logo(self, mock_client):
+        values = dict(CURRENT)
+        values["logo"] = "data:image/png;base64,AAAA"
+        update_parameters(mock_client, values)
+        body = mock_client._request.call_args[0][2]
+        assert "logo" not in body
+
+    def test_set_logo(self, mock_client):
+        set_logo(mock_client, "data:image/png;base64,AAAA")
+        mock_client._request.assert_called_once_with(
+            "PUT", "/parameters/logo", {"logo": "data:image/png;base64,AAAA"}
+        )
+
+    def test_delete_logo(self, mock_client):
+        delete_logo(mock_client)
+        mock_client._request.assert_called_once_with("DELETE", "/parameters/logo")
+
 
 # ---------------------------------------------------------------------------
 # Module behaviour
@@ -358,18 +380,149 @@ class TestParametersModule:
         assert result["changed"] is True
 
     def test_logo_set_when_etag_differs(self):
-        # Server has no logo (logo_etag=None) -> the new logo is sent.
+        # Server has no logo (logo_etag=None) -> the new logo is sent to the
+        # dedicated endpoint, not with the other parameters (Warpgate >= 0.31).
         params = _base_params(logo="data:image/png;base64,AAAA")
         with (
             patch("warpgate_parameters.get_parameters", return_value=dict(CURRENT)),
             patch("warpgate_parameters.update_parameters") as mock_update,
+            patch("warpgate_parameters.set_logo") as mock_set_logo,
+            patch("warpgate_parameters.delete_logo") as mock_delete_logo,
         ):
             result, mod = _run_module(params)
-        sent = mock_update.call_args[0][1]
-        assert sent["logo"] == "data:image/png;base64,AAAA"
+        mock_update.assert_not_called()
+        mock_set_logo.assert_called_once()
+        assert mock_set_logo.call_args[0][1] == "data:image/png;base64,AAAA"
+        mock_delete_logo.assert_not_called()
         assert result["changed"] is True
         # The returned parameters redact the data URL for readability.
         assert result["parameters"]["logo"].startswith("<image data URL")
+
+    def test_logo_with_other_parameter_change(self):
+        params = _base_params(logo="data:image/png;base64,AAAA", banner="Hi")
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=dict(CURRENT)),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+            patch("warpgate_parameters.set_logo") as mock_set_logo,
+        ):
+            result, mod = _run_module(params)
+        sent = mock_update.call_args[0][1]
+        assert sent["banner"] == "Hi"
+        mock_set_logo.assert_called_once()
+        assert result["changed"] is True
+
+    def test_logo_empty_string_deletes_existing_logo(self):
+        current = dict(CURRENT)
+        current["logo_etag"] = "abc"
+        params = _base_params(logo="")
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=current),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+            patch("warpgate_parameters.set_logo") as mock_set_logo,
+            patch("warpgate_parameters.delete_logo") as mock_delete_logo,
+        ):
+            result, mod = _run_module(params)
+        mock_delete_logo.assert_called_once()
+        mock_set_logo.assert_not_called()
+        mock_update.assert_not_called()
+        assert result["changed"] is True
+
+    def test_logo_empty_string_without_logo_is_noop(self):
+        params = _base_params(logo="")
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=dict(CURRENT)),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+            patch("warpgate_parameters.delete_logo") as mock_delete_logo,
+        ):
+            result, mod = _run_module(params)
+        mock_delete_logo.assert_not_called()
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_logo_delete_skipped_in_check_mode(self):
+        current = dict(CURRENT)
+        current["logo_etag"] = "abc"
+        params = _base_params(logo="")
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=current),
+            patch("warpgate_parameters.delete_logo") as mock_delete_logo,
+        ):
+            result, mod = _run_module(params, check_mode=True)
+        mock_delete_logo.assert_not_called()
+        assert result["changed"] is True
+
+    def test_s3_storage_idempotent_with_031_defaults(self):
+        # Warpgate 0.31 echoes a blank secret and serve_through_warpgate=false.
+        current = dict(CURRENT)
+        current["recordings_storage"] = {
+            "kind": "S3",
+            "bucket": "rec",
+            "region": "eu-west-1",
+            "endpoint": None,
+            "path_style": False,
+            "prefix": "",
+            "scratch_path": None,
+            "serve_through_warpgate": False,
+            "credentials": {
+                "mode": "Static",
+                "access_key_id": "AKIA",
+                "secret_access_key": "",
+            },
+        }
+        storage = {
+            "kind": "S3",
+            "path": None,
+            "bucket": "rec",
+            "region": "eu-west-1",
+            "endpoint": None,
+            "path_style": False,
+            "prefix": "",
+            "scratch_path": None,
+            "serve_through_warpgate": None,
+            "credentials": {
+                "mode": "Static",
+                "access_key_id": "AKIA",
+                "secret_access_key": None,
+            },
+        }
+        params = _base_params(recordings_storage=storage)
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=current),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+        ):
+            result, mod = _run_module(params)
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_s3_serve_through_warpgate_change(self):
+        current = dict(CURRENT)
+        current["recordings_storage"] = {
+            "kind": "S3",
+            "bucket": "rec",
+            "region": "eu-west-1",
+            "path_style": False,
+            "prefix": "",
+            "serve_through_warpgate": False,
+            "credentials": {"mode": "Auto"},
+        }
+        storage = {
+            "kind": "S3",
+            "bucket": "rec",
+            "region": "eu-west-1",
+            "path_style": False,
+            "prefix": "",
+            "serve_through_warpgate": True,
+            "credentials": {"mode": "Auto"},
+        }
+        params = _base_params(recordings_storage=storage)
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=current),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+        ):
+            result, mod = _run_module(params)
+        sent = mock_update.call_args[0][1]
+        assert sent["recordings_storage"]["serve_through_warpgate"] is True
+        assert result["changed"] is True
 
     def test_logo_unchanged_when_etag_matches(self):
         # When sha256(logo) == server logo_etag, nothing is sent.

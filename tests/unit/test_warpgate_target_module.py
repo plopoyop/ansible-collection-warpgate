@@ -172,6 +172,19 @@ class TestBuildTargetOptions:
         opts = warpgate_target.build_target_options(mod)
         assert opts["kind"] == "Kubernetes"
         assert opts["auth"]["kind"] == "Token"
+        assert opts["impersonation"] == "Off"
+
+    def test_kubernetes_impersonation(self):
+        mod = self._make_module(
+            kubernetes_options={
+                "cluster_url": "https://k8s.local:6443",
+                "tls": {"mode": "Required", "verify": True},
+                "token_auth": {"token": "my-token"},
+                "impersonation": "WarpgateUsername",
+            }
+        )
+        opts = warpgate_target.build_target_options(mod)
+        assert opts["impersonation"] == "WarpgateUsername"
 
     def test_kubernetes_certificate_auth(self):
         mod = self._make_module(
@@ -321,6 +334,21 @@ class TestOptionsEqual:
         a = {"kind": "Ssh", "host": "h", "id": "old", "allow_roles": ["r1"]}
         b = {"kind": "Ssh", "host": "h"}
         assert warpgate_target.options_equal(a, b) is True
+
+    def test_default_kubernetes_impersonation_ignored(self):
+        """Warpgate >= 0.31 echoes impersonation=Off for unset targets."""
+        current = {"kind": "Kubernetes", "cluster_url": "u", "impersonation": "Off"}
+        desired = {"kind": "Kubernetes", "cluster_url": "u"}
+        assert warpgate_target.options_equal(current, desired) is True
+
+    def test_kubernetes_impersonation_change_detected(self):
+        current = {
+            "kind": "Kubernetes",
+            "cluster_url": "u",
+            "impersonation": "AllowAll",
+        }
+        desired = {"kind": "Kubernetes", "cluster_url": "u"}
+        assert warpgate_target.options_equal(current, desired) is False
 
     def test_none_options(self):
         assert warpgate_target.options_equal(None, None) is True

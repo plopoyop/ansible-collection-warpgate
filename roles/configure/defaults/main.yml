@@ -38,7 +38,7 @@ warpgate_api_insecure: false
 # See the warpgate_parameters module documentation for the full key list,
 # including the login-protection (v0.26), banner / web-client /
 # session-recording (v0.27), MFA / session-approval (v0.29) and the custom
-# logo (v0.30) parameters.
+# logo (v0.31+, an empty string removes it) parameters.
 # @var warpgate_parameters: example:
 # warpgate_parameters:
 #   allow_own_credential_management: true
@@ -121,6 +121,8 @@ warpgate_admin_roles: []
 #     sso_credentials:
 #       - provider: "microsoft"
 #         email: "test@example.com"
+#       - provider: "keycloak"
+#         subject: "f3b0c1d2-6a7e-4f1b-9c2d-0e1f2a3b4c5d"
 warpgate_users: []
 
 # @var warpgate_target_groups:type: list
@@ -140,6 +142,7 @@ warpgate_target_groups: []
 # iam_role on mysql/postgres options (mutually exclusive with password).
 # Optional v0.25+ fields: jump_host / iam_role on ssh_options,
 # iam_role on kubernetes_options, protocol_version on postgres_options.
+# Optional v0.31+ field: impersonation on kubernetes_options.
 # @var warpgate_targets: example:
 # warpgate_targets:
 #   - name: "test"

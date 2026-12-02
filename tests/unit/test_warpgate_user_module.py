@@ -359,8 +359,8 @@ class TestManagePublicKeyCredentialsErrors:
 
 
 class TestManageSsoCredentials:
-    def _make_sso(self, id, provider, email):
-        return SsoCredential(id=id, provider=provider, email=email)
+    def _make_sso(self, id, provider, email, subject=""):
+        return SsoCredential(id=id, provider=provider, email=email, subject=subject)
 
     def test_none_desired_no_existing_no_change(self, mock_client, mock_module):
         with patch("warpgate_user.get_sso_credentials", return_value=[]):
@@ -399,10 +399,15 @@ class TestManageSsoCredentials:
             )
         assert changed is True
         mock_add.assert_called_once_with(
-            mock_client, "u1", "user@example.com", "microsoft"
+            mock_client, "u1", "user@example.com", "microsoft", ""
         )
         assert creds == [
-            {"id": "s1", "provider": "microsoft", "email": "user@example.com"}
+            {
+                "id": "s1",
+                "provider": "microsoft",
+                "email": "user@example.com",
+                "subject": "",
+            }
         ]
 
     def test_existing_matching_credential_no_change(self, mock_client, mock_module):
@@ -442,7 +447,7 @@ class TestManageSsoCredentials:
         assert changed is True
         mock_del.assert_called_once_with(mock_client, "u1", "s1")
         mock_add.assert_called_once_with(
-            mock_client, "u1", "new@example.com", "microsoft"
+            mock_client, "u1", "new@example.com", "microsoft", ""
         )
 
     def test_provider_empty_defaults_to_wildcard(self, mock_client, mock_module):
@@ -458,7 +463,128 @@ class TestManageSsoCredentials:
                 mock_client, "u1", [{"email": "user@example.com"}], mock_module
             )
         assert changed is True
-        mock_add.assert_called_once_with(mock_client, "u1", "user@example.com", "")
+        mock_add.assert_called_once_with(mock_client, "u1", "user@example.com", "", "")
+
+    def test_add_subject_only_credential(self, mock_client, mock_module):
+        new_cred = self._make_sso("s1", "keycloak", "", "sub-123")
+        with (
+            patch("warpgate_user.get_sso_credentials", return_value=[]),
+            patch(
+                "warpgate_user.add_sso_credential", return_value=new_cred
+            ) as mock_add,
+        ):
+            changed, creds = warpgate_user.manage_sso_credentials(
+                mock_client,
+                "u1",
+                [{"email": None, "subject": "sub-123", "provider": "keycloak"}],
+                mock_module,
+            )
+        assert changed is True
+        mock_add.assert_called_once_with(mock_client, "u1", "", "keycloak", "sub-123")
+        assert creds[0]["subject"] == "sub-123"
+
+    def test_existing_subject_credential_no_change(self, mock_client, mock_module):
+        existing = [self._make_sso("s1", "keycloak", "", "sub-123")]
+        with (
+            patch("warpgate_user.get_sso_credentials", return_value=existing),
+            patch("warpgate_user.add_sso_credential") as mock_add,
+            patch("warpgate_user.delete_sso_credential") as mock_del,
+        ):
+            changed, _creds = warpgate_user.manage_sso_credentials(
+                mock_client,
+                "u1",
+                [{"subject": "sub-123", "provider": "keycloak"}],
+                mock_module,
+            )
+        assert changed is False
+        mock_add.assert_not_called()
+        mock_del.assert_not_called()
+
+    def test_email_change_on_subject_credential_updates_in_place(
+        self, mock_client, mock_module
+    ):
+        """Warpgate 0.31 rejects a second (provider, subject) with HTTP 409."""
+        existing = [self._make_sso("s1", "keycloak", "old@example.com", "sub-123")]
+        updated = self._make_sso("s1", "keycloak", "new@example.com", "sub-123")
+        with (
+            patch("warpgate_user.get_sso_credentials", return_value=existing),
+            patch(
+                "warpgate_user.add_sso_credential",
+                side_effect=WarpgateAPIError(409, "subject taken"),
+            ) as mock_add,
+            patch("warpgate_user.delete_sso_credential") as mock_del,
+            patch(
+                "warpgate_user.update_sso_credential", return_value=updated
+            ) as mock_update,
+        ):
+            changed, creds = warpgate_user.manage_sso_credentials(
+                mock_client,
+                "u1",
+                [
+                    {
+                        "email": "new@example.com",
+                        "subject": "sub-123",
+                        "provider": "keycloak",
+                    }
+                ],
+                mock_module,
+            )
+        assert changed is True
+        mock_update.assert_called_once_with(
+            mock_client, "u1", "s1", "new@example.com", "keycloak", "sub-123"
+        )
+        mock_add.assert_not_called()
+        mock_del.assert_not_called()
+        assert creds == [
+            {
+                "id": "s1",
+                "provider": "keycloak",
+                "email": "new@example.com",
+                "subject": "sub-123",
+            }
+        ]
+
+    def test_subject_update_skipped_in_check_mode(self, mock_client, mock_module):
+        mock_module.check_mode = True
+        existing = [self._make_sso("s1", "keycloak", "old@example.com", "sub-123")]
+        with (
+            patch("warpgate_user.get_sso_credentials", return_value=existing),
+            patch("warpgate_user.update_sso_credential") as mock_update,
+            patch("warpgate_user.delete_sso_credential") as mock_del,
+        ):
+            changed, creds = warpgate_user.manage_sso_credentials(
+                mock_client,
+                "u1",
+                [
+                    {
+                        "email": "new@example.com",
+                        "subject": "sub-123",
+                        "provider": "keycloak",
+                    }
+                ],
+                mock_module,
+            )
+        assert changed is True
+        mock_update.assert_not_called()
+        mock_del.assert_not_called()
+        assert creds[0]["id"] == "s1"
+
+    def test_subject_distinguishes_credentials(self, mock_client, mock_module):
+        existing = [self._make_sso("s1", "keycloak", "user@example.com", "sub-123")]
+        new_cred = self._make_sso("s2", "keycloak", "user@example.com", "")
+        with (
+            patch("warpgate_user.get_sso_credentials", return_value=existing),
+            patch("warpgate_user.delete_sso_credential") as mock_del,
+            patch("warpgate_user.add_sso_credential", return_value=new_cred),
+        ):
+            changed, _creds = warpgate_user.manage_sso_credentials(
+                mock_client,
+                "u1",
+                [{"email": "user@example.com", "provider": "keycloak"}],
+                mock_module,
+            )
+        assert changed is True
+        mock_del.assert_called_once_with(mock_client, "u1", "s1")
 
     def test_check_mode_no_api_calls(self, mock_client, mock_module):
         mock_module.check_mode = True
@@ -856,6 +982,17 @@ class TestSsoOrder:
                 mock_module,
             )
         assert calls == ["add", "delete"]
+
+
+class TestSsoValidation:
+    def test_item_without_email_or_subject_fails(self):
+        with patch("warpgate_user.get_users") as mock_get_users:
+            result = _run_user_module(
+                state="present",
+                sso_credentials=[{"email": None, "subject": " ", "provider": "x"}],
+            )
+        mock_get_users.assert_not_called()
+        assert result["msg"] == "Each sso_credentials item needs an email or a subject"
 
 
 class TestChangedOnFailure:
