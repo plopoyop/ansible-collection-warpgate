@@ -29,6 +29,7 @@ http:
   session_max_age: {{ warpgate_http_session_max_age }}
   cookie_max_age: {{ warpgate_http_cookie_max_age }}
   sni_certificates: {{ warpgate_http_sni_certificates }}
+  user_api_token_allowed_endpoints: {{ warpgate_http_user_api_token_allowed_endpoints | ansible.builtin.to_json }}
 kubernetes:
   enable: {{ warpgate_kubernetes_enabled | string | ansible.builtin.lower }}
   listen: '{{ warpgate_kubernetes_listen_address }}:{{ warpgate_kubernetes_port }}'

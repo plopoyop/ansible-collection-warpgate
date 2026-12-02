@@ -25,6 +25,7 @@ Install warpgate
   - [warpgate_http_session_max_age](#warpgate_http_session_max_age)
   - [warpgate_http_sni_certificates](#warpgate_http_sni_certificates)
   - [warpgate_http_trust_x_forwarded_headers](#warpgate_http_trust_x_forwarded_headers)
+  - [warpgate_http_user_api_token_allowed_endpoints](#warpgate_http_user_api_token_allowed_endpoints)
   - [warpgate_kubernetes_certificate](#warpgate_kubernetes_certificate)
   - [warpgate_kubernetes_enabled](#warpgate_kubernetes_enabled)
   - [warpgate_kubernetes_external_host](#warpgate_kubernetes_external_host)
@@ -326,6 +327,26 @@ Trust X-Forwarded-* headers (enable only when running behind a trusted reverse p
 
 ```YAML
 warpgate_http_trust_x_forwarded_headers: false
+```
+
+### warpgate_http_user_api_token_allowed_endpoints
+
+API endpoints reachable with user API token auth (v0.31+), each one
+"<METHOD> <path>" where METHOD may be * and, in path, * matches one segment
+and ** any number. null allows every endpoint; an empty list allows none.
+
+**_Type:_** list<br />
+
+#### Default value
+
+```YAML
+warpgate_http_user_api_token_allowed_endpoints:
+```
+
+#### Example usage
+
+```YAML
+
 ```
 
 ### warpgate_kubernetes_certificate
@@ -978,7 +999,10 @@ warpgate_ssh_target_handshake_timeout: 30s
 
 ### warpgate_sso_providers
 
-Warpgate SSO providers
+Warpgate SSO providers. Since v0.31 a custom provider accepts
+match_by ("email" by default, or "subject" to match users on the IdP sub
+claim, see the subject of warpgate_user sso_credentials) and discovery_url
+(discovery document hosted apart from the issuer).
 
 **_Type:_** list<br />
 
@@ -986,6 +1010,12 @@ Warpgate SSO providers
 
 ```YAML
 warpgate_sso_providers: []
+```
+
+#### Example usage
+
+```YAML
+
 ```
 
 ### warpgate_system_group
