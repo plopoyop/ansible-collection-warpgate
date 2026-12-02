@@ -831,7 +831,7 @@ def manage_target_roles(
     if current_role_ids == desired_role_ids_set:
         return False, list(desired_role_ids_set)
 
-    # Add missing roles (409 = already assigned, skip for idempotence)
+    # Add missing roles (409 already assigned is skipped for idempotence)
     roles_to_add = desired_role_ids_set - current_role_ids
     if roles_to_add:
         actually_added = False

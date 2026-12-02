@@ -546,12 +546,15 @@ class TestManageTargetRoles:
             )
         assert changed is False
 
-    def test_409_gitops_owned_target_fails(self, mock_client, mock_module):
+    @pytest.mark.parametrize(
+        "owner", ["GitOps", "6f1c2a3b-0d4e-4f5a-8b9c-0123456789ab"]
+    )
+    def test_409_provider_owned_target_fails(self, mock_client, mock_module, owner):
         with (
             patch(
                 "warpgate_target.add_target_role",
                 side_effect=WarpgateAPIError(
-                    409, '"managed by GitOps"', details="managed by GitOps"
+                    409, f'"managed by {owner}"', details=f"managed by {owner}"
                 ),
             ),
             pytest.raises(SystemExit),
@@ -563,7 +566,7 @@ class TestManageTargetRoles:
                 mock_module,
                 current_role_ids_from_target=["r1"],
             )
-        assert "managed by GitOps" in mock_module.fail_json.call_args[1]["msg"]
+        assert f"managed by {owner}" in mock_module.fail_json.call_args[1]["msg"]
 
     def test_fallback_to_get_target_roles(self, mock_client, mock_module):
         """When current_role_ids_from_target is empty, falls back to API."""
