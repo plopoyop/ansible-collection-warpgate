@@ -1,5 +1,7 @@
 plugins/modules/warpgate_admin_role_info.py validate-modules:missing-gplv3-license # collection is MPL-2.0
 plugins/modules/warpgate_admin_role.py validate-modules:missing-gplv3-license # collection is MPL-2.0
+plugins/modules/warpgate_gitops_info.py validate-modules:missing-gplv3-license # collection is MPL-2.0
+plugins/modules/warpgate_gitops_sync.py validate-modules:missing-gplv3-license # collection is MPL-2.0
 plugins/modules/warpgate_group_info.py validate-modules:missing-gplv3-license # collection is MPL-2.0
 plugins/modules/warpgate_group.py validate-modules:missing-gplv3-license # collection is MPL-2.0
 plugins/modules/warpgate_parameters.py validate-modules:missing-gplv3-license # collection is MPL-2.0

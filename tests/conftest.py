@@ -44,6 +44,7 @@ for _sub in (
     "secret_backend",
     "ssh_client_key",
     "ticket",
+    "gitops",
     "helpers",
 ):
     _mod = importlib.import_module(f"warpgate_client.{_sub}")

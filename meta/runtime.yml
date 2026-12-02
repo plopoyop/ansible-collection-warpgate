@@ -5,6 +5,8 @@ action_groups:
   warpgate:
     - warpgate_admin_role
     - warpgate_admin_role_info
+    - warpgate_gitops_info
+    - warpgate_gitops_sync
     - warpgate_group
     - warpgate_group_info
     - warpgate_parameters
