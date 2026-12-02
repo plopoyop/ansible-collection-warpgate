@@ -1171,6 +1171,7 @@ def main():
                     current_from_target = (
                         (existing_target.allow_roles or []) if existing_target else []
                     )
+                    current_roles_known = True
                     if not current_from_target:
                         try:
                             current_from_target = [
@@ -1179,17 +1180,19 @@ def main():
                             ]
                         except WarpgateAPIError:
                             current_from_target = []
+                            current_roles_known = False
 
                     diff_before["roles"] = list(current_from_target)
                     diff_after["roles"] = resolved_role_ids
 
-                    if set(resolved_role_ids) != set(current_from_target):
+                    if current_roles_known and set(resolved_role_ids) != set(
+                        current_from_target
+                    ):
                         fail_if_managed(
                             module,
                             "Target",
                             existing_target.name,
                             existing_target.provider,
-                            changed=result["changed"],
                         )
 
                     roles_changed, final_role_ids = manage_target_roles(

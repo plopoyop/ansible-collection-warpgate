@@ -237,14 +237,6 @@ class WarpgateClientError(Exception):
     """Base exception for Warpgate client errors"""
 
 
-def provider_label(data: dict[str, Any]) -> str | None:
-    """Label of the provider (e.g. GitOps, Warpgate >= 0.31) managing a resource."""
-    provider = data.get("provider")
-    if not provider:
-        return None
-    return provider.get("label") or provider.get("id")
-
-
 class WarpgateAPIError(WarpgateClientError):
     """Exception for Warpgate API errors"""
 
@@ -254,6 +246,14 @@ class WarpgateAPIError(WarpgateClientError):
         # Unmasked parsed body, for callers that interpret it; never reported.
         self.details = details
         super().__init__(f"API request failed with status {status_code}: {message}")
+
+
+def provider_label(data: dict[str, Any]) -> str | None:
+    """Label of the provider (e.g. GitOps, Warpgate >= 0.31) managing a resource."""
+    provider = data.get("provider")
+    if not provider:
+        return None
+    return provider.get("label") or provider.get("id")
 
 
 class _SameOriginRedirectHandler(HTTPRedirectHandler):

@@ -313,3 +313,15 @@ class TestRoleManagedByProvider:
         ):
             result, mod = _run_module(params)
         assert result["changed"] is False
+
+    def test_delete_managed_role_by_id_fails(self):
+        existing = Role(id="r1", name="developers", provider="GitOps")
+        params = _base_params(state="absent", id="r1")
+        with (
+            patch("warpgate_role.get_role", return_value=existing),
+            patch("warpgate_role.delete_role") as mock_del,
+        ):
+            result, mod = _run_module(params)
+        mock_del.assert_not_called()
+        mod.fail_json.assert_called_once()
+        assert "managed by GitOps" in result["msg"]

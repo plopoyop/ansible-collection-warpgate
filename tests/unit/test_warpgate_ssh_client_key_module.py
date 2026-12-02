@@ -397,3 +397,14 @@ class TestSshClientKeyManagedByProvider:
             result, mod = _run_module(params)
         mock_del.assert_not_called()
         assert "managed by GitOps" in result["msg"]
+
+    def test_unchanged_managed_key_is_ok(self):
+        existing = _existing(provider="GitOps")
+        params = _base_params()
+        with patch(
+            "warpgate_ssh_client_key.find_ssh_client_key_by_label",
+            return_value=existing,
+        ):
+            result, mod = _run_module(params)
+        mod.fail_json.assert_not_called()
+        assert result["changed"] is False

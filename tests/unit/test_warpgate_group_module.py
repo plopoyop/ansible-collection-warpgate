@@ -251,3 +251,17 @@ class TestGroupManagedByProvider:
             result, mod = _run_module(params)
         mock_del.assert_not_called()
         assert "managed by GitOps" in result["msg"]
+
+    def test_unchanged_managed_group_is_ok(self):
+        existing = TargetGroup(
+            id="g1",
+            name="production",
+            description="Prod servers",
+            color="Danger",
+            provider="GitOps",
+        )
+        params = _base_params()
+        with patch("warpgate_group.get_target_groups", return_value=[existing]):
+            result, mod = _run_module(params)
+        mod.fail_json.assert_not_called()
+        assert result["changed"] is False
