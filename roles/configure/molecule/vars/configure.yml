@@ -34,6 +34,10 @@ warpgate_parameters:
   default_credential_policy:
     ssh: ["PublicKey"]
     http: ["Password", "Totp"]
+  # Warpgate 0.31: dedicated logo endpoint and write-only GitOps webhook secret.
+  logo: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+  gitops_webhook_secret: "molecule-webhook-secret"
+  gitops_sync_on_startup: false
 
 warpgate_roles:
   - name: "developers"
@@ -65,6 +69,11 @@ warpgate_users:
     allowed_ip_ranges:
       - "10.0.0.0/8"
       - "192.168.0.0/16"
+    sso_credentials:
+      - provider: "google"
+        email: "dave@example.com"
+      - provider: "keycloak"
+        subject: "molecule-subject-1"
   - name: "Amin Nistrator"
     description: "Administrator for production environment"
     roles:
@@ -117,3 +126,23 @@ warpgate_targets:
         verify: false
       headers:
         X-Forwarded-Proto: "https"
+  - name: "k8s-cluster"
+    description: "Kubernetes target impersonating the Warpgate user"
+    roles:
+      - "ops"
+    kubernetes_options:
+      cluster_url: "https://127.0.0.1:6443"
+      tls:
+        mode: "Required"
+        verify: false
+      token_auth:
+        token: "molecule-k8s-token"
+      impersonation: "WarpgateUsername"
+
+# Resources applied by warpgate_gitops_sync in the verify stage (no GitOps
+# source is configured, so the documents are sent inline).
+molecule_gitops_yaml: |
+  apiVersion: warpgate/v1
+  kind: Role
+  metadata: {name: gitops-managed}
+  spec: {description: "Managed by GitOps"}
