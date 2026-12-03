@@ -1,6 +1,6 @@
 # Changelog
 
-## [3.1.0](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.0) (2026-12-02)
+## [3.1.0](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.0) (2026-12-03)
 
 [Full Changelog](https://github.com/plopoyop/ansible-collection-warpgate/compare/3.0.2...3.1.0)
 
@@ -10,6 +10,8 @@
 
 ## ⚙️ Dependencies
 
+- fix\(ci\): update renovatebot/github-action action \(v48.0.0 → v48.0.1\) [\#199](https://github.com/plopoyop/ansible-collection-warpgate/pull/199) ([plopoyop](https://github.com/plopoyop))
+- feat\(deps\): update warp-tech/warpgate \(v0.30.6 → v0.31.1\) [\#196](https://github.com/plopoyop/ansible-collection-warpgate/pull/196) ([plopoyop](https://github.com/plopoyop))
 - feat\(ci\)!: Update renovatebot/github-action action \(v46.3.15 → v48.0.0\) [\#193](https://github.com/plopoyop/ansible-collection-warpgate/pull/193) ([plopoyop](https://github.com/plopoyop))
 - fix\(ci\): update renovatebot/github-action action \(v46.3.14 → v46.3.15\) [\#192](https://github.com/plopoyop/ansible-collection-warpgate/pull/192) ([plopoyop](https://github.com/plopoyop))
 
