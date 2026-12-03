@@ -221,3 +221,47 @@ class TestGroupSession:
             result, mod = _run_module(params, client_mock=client)
         assert "Unexpected error" in result["msg"]
         client.logout.assert_called_once_with()
+
+
+class TestGroupManagedByProvider:
+    def test_update_managed_group_fails(self):
+        existing = TargetGroup(
+            id="g1",
+            name="production",
+            description="Old",
+            color="Info",
+            provider="GitOps",
+        )
+        params = _base_params()
+        with (
+            patch("warpgate_group.get_target_groups", return_value=[existing]),
+            patch("warpgate_group.update_target_group") as mock_update,
+        ):
+            result, mod = _run_module(params)
+        mock_update.assert_not_called()
+        assert "managed by GitOps" in result["msg"]
+
+    def test_delete_managed_group_fails(self):
+        existing = TargetGroup(id="g1", name="production", provider="GitOps")
+        params = _base_params(state="absent")
+        with (
+            patch("warpgate_group.get_target_groups", return_value=[existing]),
+            patch("warpgate_group.delete_target_group") as mock_del,
+        ):
+            result, mod = _run_module(params)
+        mock_del.assert_not_called()
+        assert "managed by GitOps" in result["msg"]
+
+    def test_unchanged_managed_group_is_ok(self):
+        existing = TargetGroup(
+            id="g1",
+            name="production",
+            description="Prod servers",
+            color="Danger",
+            provider="GitOps",
+        )
+        params = _base_params()
+        with patch("warpgate_group.get_target_groups", return_value=[existing]):
+            result, mod = _run_module(params)
+        mod.fail_json.assert_not_called()
+        assert result["changed"] is False

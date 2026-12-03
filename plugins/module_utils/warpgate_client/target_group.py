@@ -9,17 +9,25 @@ from __future__ import annotations
 import urllib.parse
 from typing import Any
 
-from .client import WarpgateAPIError, path_segment
+from .client import WarpgateAPIError, path_segment, provider_label
 
 
 class TargetGroup:
     """Represents a Warpgate target group"""
 
-    def __init__(self, id: str, name: str, description: str = "", color: str = ""):
+    def __init__(
+        self,
+        id: str,
+        name: str,
+        description: str = "",
+        color: str = "",
+        provider: str | None = None,
+    ):
         self.id = id
         self.name = name
         self.description = description
         self.color = color
+        self.provider = provider
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "TargetGroup":
@@ -28,6 +36,7 @@ class TargetGroup:
             name=data["name"],
             description=data.get("description", "") or "",
             color=data.get("color", "") or "",
+            provider=provider_label(data),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -37,6 +46,7 @@ class TargetGroup:
             "name": self.name,
             "description": self.description,
             "color": self.color,
+            "provider": self.provider,
         }
 
 

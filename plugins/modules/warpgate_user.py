@@ -172,6 +172,9 @@ options:
                 description:
                     - Subject (C(sub) claim) of the SSO identity, for providers configured
                       with C(match_by=subject) (Warpgate >= 0.31).
+                    - Older Warpgate versions reject a credential without C(email)
+                      and ignore the subject otherwise, so a credential with
+                      both is re-created on every run there.
                     - Required unless C(email) is set.
                 type: str
                 required: false

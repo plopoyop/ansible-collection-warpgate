@@ -528,6 +528,46 @@ class TestManageTargetRoles:
         # 409 was skipped, nothing was actually_added
         assert changed is False
 
+    def test_409_already_assigned_031_skipped(self, mock_client, mock_module):
+        with patch(
+            "warpgate_target.add_target_role",
+            side_effect=WarpgateAPIError(
+                409,
+                '"the role is already assigned"',
+                details="the role is already assigned",
+            ),
+        ):
+            changed, _result = warpgate_target.manage_target_roles(
+                mock_client,
+                "t1",
+                ["r1", "r2"],
+                mock_module,
+                current_role_ids_from_target=["r1"],
+            )
+        assert changed is False
+
+    @pytest.mark.parametrize(
+        "owner", ["GitOps", "6f1c2a3b-0d4e-4f5a-8b9c-0123456789ab"]
+    )
+    def test_409_provider_owned_target_fails(self, mock_client, mock_module, owner):
+        with (
+            patch(
+                "warpgate_target.add_target_role",
+                side_effect=WarpgateAPIError(
+                    409, f'"managed by {owner}"', details=f"managed by {owner}"
+                ),
+            ),
+            pytest.raises(SystemExit),
+        ):
+            warpgate_target.manage_target_roles(
+                mock_client,
+                "t1",
+                ["r1", "r2"],
+                mock_module,
+                current_role_ids_from_target=["r1"],
+            )
+        assert f"managed by {owner}" in mock_module.fail_json.call_args[1]["msg"]
+
     def test_fallback_to_get_target_roles(self, mock_client, mock_module):
         """When current_role_ids_from_target is empty, falls back to API."""
         roles = [Role(id="r1", name="dev")]
@@ -705,6 +745,118 @@ class TestTargetModuleUpdate:
         ):
             result, mod = _run_module(params)
         assert result["changed"] is False
+
+
+class TestTargetManagedByProvider:
+    """Warpgate 0.31 returns an empty allow_roles: roles come from
+    get_target_roles, as on a real server."""
+
+    _OPTS = {
+        "kind": "Ssh",
+        "host": "10.0.0.1",
+        "port": 22,
+        "username": "admin",
+        "allow_insecure_algos": False,
+        "auth": {"kind": "Password", "password": "secret"},
+    }
+
+    def _existing(self, **overrides):
+        kwargs = dict(
+            id="t1",
+            name="prod-ssh",
+            description="Prod server",
+            group_id="g1",
+            options=dict(self._OPTS),
+            allow_roles=[],
+            provider="GitOps",
+        )
+        kwargs.update(overrides)
+        return Target(**kwargs)
+
+    def _run(
+        self,
+        existing,
+        roles,
+        current_roles=("r-dev",),
+        check_mode=False,
+        roles_error=None,
+        add_error=None,
+        **params,
+    ):
+        group = TargetGroup(id="g1", name="production")
+        current = [Role(id=r, name=r) for r in current_roles]
+        with (
+            patch("warpgate_target.get_targets", return_value=[existing]),
+            patch("warpgate_target.get_target", return_value=existing),
+            patch("warpgate_target.get_target_groups", return_value=[group]),
+            patch("warpgate_target._resolve_role_ids", return_value=roles),
+            patch(
+                "warpgate_target.get_target_roles",
+                return_value=current,
+                side_effect=roles_error,
+            ),
+            patch("warpgate_target.update_target") as mock_update,
+            patch("warpgate_target.add_target_role", side_effect=add_error) as mock_add,
+            patch("warpgate_target.delete_target_role") as mock_remove,
+            patch("warpgate_target.delete_target") as mock_del,
+        ):
+            result, mod = _run_module(_base_params(**params), check_mode=check_mode)
+        return {
+            "result": result,
+            "mod": mod,
+            "update": mock_update,
+            "add": mock_add,
+            "remove": mock_remove,
+            "delete": mock_del,
+        }
+
+    def _assert_refused(self, run):
+        run["mod"].fail_json.assert_called_once()
+        assert "managed by GitOps" in run["result"]["msg"]
+        assert run["result"].get("changed") is not True
+
+    def test_update_managed_target_fails(self):
+        run = self._run(self._existing(description="Old"), ["r-dev"])
+        run["update"].assert_not_called()
+        self._assert_refused(run)
+
+    def test_role_add_on_managed_target_fails_in_check_mode(self):
+        run = self._run(self._existing(), ["r-dev", "r-ops"], check_mode=True)
+        run["add"].assert_not_called()
+        self._assert_refused(run)
+
+    def test_role_removal_on_managed_target_fails(self):
+        run = self._run(self._existing(), [])
+        run["remove"].assert_not_called()
+        self._assert_refused(run)
+
+    def test_unchanged_managed_target_is_ok(self):
+        run = self._run(self._existing(), ["r-dev"])
+        run["update"].assert_not_called()
+        run["add"].assert_not_called()
+        run["mod"].fail_json.assert_not_called()
+        assert run["result"]["changed"] is False
+
+    def test_unknown_current_roles_defers_to_server(self):
+        """If the current roles cannot be read, the guard must not assume a
+        change and report a misleading ownership error."""
+        run = self._run(
+            self._existing(),
+            ["r-dev"],
+            roles_error=WarpgateAPIError(500, "boom"),
+        )
+        run["add"].assert_not_called()
+        assert run["result"]["msg"] == "Failed to get target roles: boom"
+
+    def test_delete_managed_target_by_name_fails(self):
+        run = self._run(self._existing(), [], state="absent")
+        run["delete"].assert_not_called()
+        self._assert_refused(run)
+
+    def test_delete_managed_target_by_id_fails(self):
+        run = self._run(self._existing(), [], state="absent", id="t1")
+        run["delete"].assert_not_called()
+        self._assert_refused(run)
 
 
 class TestTargetModuleDelete:

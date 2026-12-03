@@ -37,9 +37,10 @@ warpgate_api_insecure: false
 # the other parameters keep their current server-side value.
 # See the warpgate_parameters module documentation for the full key list,
 # including the login-protection (v0.26), banner / web-client /
-# session-recording (v0.27), MFA / session-approval (v0.29) and the custom
-# logo (v0.31+, an empty string removes it) parameters.
-# @var warpgate_parameters: example:
+# session-recording (v0.27), MFA / session-approval (v0.29), the custom
+# logo (v0.31+, an empty string removes it) and the GitOps (gitops_*,
+# update_secrets, v0.31+) parameters.
+# @var warpgate_parameters:example: >
 # warpgate_parameters:
 #   allow_own_credential_management: true
 #   show_session_menu: true
@@ -66,7 +67,7 @@ warpgate_parameters: {}
 # @var warpgate_roles:description: >
 # Warpgate roles. Optional per-role field (v0.24+): is_default
 # (auto-assign the role to newly created users).
-# @var warpgate_roles: example:
+# @var warpgate_roles:example: >
 # warpgate_roles:
 #   - name: "developers"
 #     description: "Role for development team"
@@ -80,7 +81,7 @@ warpgate_roles: []
 # @var warpgate_admin_roles:type: list
 # @var warpgate_admin_roles:description: >
 # Warpgate admin roles (v0.23+). Permissions default to false when omitted.
-# @var warpgate_admin_roles: example:
+# @var warpgate_admin_roles:example: >
 # warpgate_admin_roles:
 #   - name: "auditor"
 #     description: "Read-only admin used by auditors"
@@ -96,7 +97,7 @@ warpgate_admin_roles: []
 # Passwords are only set when the user has none, unless update_password is "always"
 # (which also lets an explicit empty password_credentials list remove them). Leaving out
 # sso_credentials or admin_roles keeps the existing ones: set [] to remove them.
-# @var warpgate_users: example:
+# @var warpgate_users:example: >
 # warpgate_users:
 #   - name: "test"
 #     description: "test"
@@ -128,7 +129,7 @@ warpgate_users: []
 # @var warpgate_target_groups:type: list
 # @var warpgate_target_groups:description: >
 # Warpgate target groups
-# @var warpgate_target_groups: example:
+# @var warpgate_target_groups:example: >
 # warpgate_target_groups:
 #   - name: "production"
 #     description: "Production environment servers"
@@ -143,7 +144,7 @@ warpgate_target_groups: []
 # Optional v0.25+ fields: jump_host / iam_role on ssh_options,
 # iam_role on kubernetes_options, protocol_version on postgres_options.
 # Optional v0.31+ field: impersonation on kubernetes_options.
-# @var warpgate_targets: example:
+# @var warpgate_targets:example: >
 # warpgate_targets:
 #   - name: "test"
 #     description: "test"

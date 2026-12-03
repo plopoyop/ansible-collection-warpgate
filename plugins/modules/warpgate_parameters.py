@@ -288,21 +288,37 @@ options:
     recordings_storage:
         description:
             - Where session recordings are stored (Warpgate >= 0.27). A tagged
-              object whose C(kind) discriminator is either C(Disk) (with a
-              C(path)) or C(S3) (with the bucket configuration).
-            - The server never returns the stored S3 secret, so passing a
-              configuration that contains C(secret_access_key) makes the task
-              report C(changed) on every run; omit the secret to keep the
-              stored one.
+              object whose C(kind) discriminator is C(Disk) (with a C(path)),
+              C(S3) (with the bucket configuration) or C(Azure) (Azure Blob
+              Storage, Warpgate >= 0.31).
+            - C(Disk) requires C(path). C(S3) requires C(bucket), C(region),
+              C(path_style), C(prefix) and C(credentials). C(Azure) requires
+              C(account), C(container), C(prefix) and C(credentials). Options
+              of another kind or credential mode are rejected.
+            - The server never returns the stored S3 C(secret_access_key) or
+              Azure C(client_secret), so passing one makes the task report
+              C(changed) on every run; omit it to keep the stored one. Warpgate
+              requires it again when the bucket, container, endpoint or
+              credentials change.
         type: dict
         suboptions:
             kind:
                 description: Storage backend.
                 type: str
                 required: true
-                choices: ["Disk", "S3"]
+                choices: ["Disk", "S3", "Azure"]
             path:
                 description: Recordings directory (C(Disk) only).
+                type: str
+            account:
+                description:
+                    - Azure storage account name, 3 to 24 lowercase letters and
+                      digits (C(Azure) only).
+                type: str
+            container:
+                description:
+                    - Azure blob container, 3 to 63 lowercase letters, digits
+                      and hyphens (C(Azure) only).
                 type: str
             bucket:
                 description: S3 bucket name.
@@ -311,13 +327,15 @@ options:
                 description: S3 region.
                 type: str
             endpoint:
-                description: Custom endpoint for S3-compatible services (e.g. MinIO).
+                description:
+                    - Custom endpoint for S3-compatible services (e.g. MinIO), or
+                      the Azure service endpoint of a sovereign cloud.
                 type: str
             path_style:
                 description: Use path-style addressing, required by most S3-compatible services.
                 type: bool
             prefix:
-                description: Key prefix prepended to every object path.
+                description: Key (or blob name) prefix prepended to every object path.
                 type: str
             scratch_path:
                 description: Local directory buffering recordings before upload.
@@ -325,26 +343,114 @@ options:
             serve_through_warpgate:
                 description:
                     - Stream recordings through Warpgate instead of redirecting
-                      the browser to a presigned URL (Warpgate >= 0.31).
+                      the browser to a presigned (S3) or SAS (Azure) URL
+                      (Warpgate >= 0.31).
                     - Needed when the browser cannot reach the bucket.
                 type: bool
             credentials:
-                description: S3 credentials.
+                description: S3 or Azure credentials.
                 type: dict
                 suboptions:
                     mode:
                         description:
-                            - C(Auto) uses the ambient AWS credential chain,
-                              C(Static) uses the keys below.
+                            - For S3, C(Auto) uses the ambient AWS credential
+                              chain and C(Static) the keys below.
+                            - For Azure, C(ManagedIdentity) (optional
+                              C(client_id) of a user-assigned identity),
+                              C(WorkloadIdentity), C(ServicePrincipal)
+                              (C(tenant_id), C(client_id), C(client_secret)) or
+                              C(DeveloperTools) (Azure CLI).
                         type: str
                         required: true
-                        choices: ["Auto", "Static"]
+                        choices: ["Auto", "Static", "ManagedIdentity", "WorkloadIdentity", "ServicePrincipal", "DeveloperTools"]
                     access_key_id:
                         description: S3 access key ID (C(Static) only).
                         type: str
                     secret_access_key:
                         description: S3 secret access key (C(Static) only).
                         type: str
+                    tenant_id:
+                        description: Azure directory (tenant) ID (C(ServicePrincipal) only).
+                        type: str
+                    client_id:
+                        description: Azure application or managed identity client ID.
+                        type: str
+                    client_secret:
+                        description: Azure client secret (C(ServicePrincipal) only).
+                        type: str
+    gitops_source:
+        description:
+            - Where the GitOps provider reads its resource files from
+              (Warpgate >= 0.31).
+            - V(Git) reads a repository, V(Directory) a local directory, and
+              V(Disabled) removes the source.
+        type: dict
+        suboptions:
+            kind:
+                description: Source type.
+                type: str
+                required: true
+                choices: ["Git", "Directory", "Disabled"]
+            url:
+                description: C(https://) repository URL without credentials (V(Git) only).
+                type: str
+            reference:
+                description: Branch, tag, full ref name or commit (V(Git) only).
+                type: str
+            username:
+                description:
+                    - Repository user (V(Git) only). Without it a password or
+                      token is sent as user C(git).
+                type: str
+            password:
+                description:
+                    - Repository password or access token, inline or a
+                      C(secret://) reference (V(Git) only).
+                    - An inline value is never returned by the server, see
+                      O(update_secrets). Omit it to keep the stored one while
+                      the URL is unchanged.
+                    - The stored password cannot be removed while the URL stays
+                      the same; set O(gitops_source.kind=Disabled) first, then
+                      the source again without it.
+                type: str
+            path:
+                description:
+                    - Directory holding the files. For V(Git), relative to the
+                      repository root (the root when omitted); for
+                      V(Directory), a path on the Warpgate host.
+                type: str
+    gitops_prune:
+        description:
+            - Delete GitOps-managed resources that are no longer in the source
+              (Warpgate >= 0.31).
+        type: bool
+    gitops_sync_on_startup:
+        description:
+            - Sync the GitOps source when Warpgate starts (Warpgate >= 0.31).
+        type: bool
+    gitops_sync_interval_seconds:
+        description:
+            - Periodic GitOps sync interval in seconds (Warpgate >= 0.31).
+            - V(0) disables periodic syncs (startup and on-demand syncs only).
+        type: int
+    gitops_webhook_secret:
+        description:
+            - Secret authenticating pushes to the C(/@warpgate/api/gitops/webhook)
+              endpoint, 16 to 255 characters (Warpgate >= 0.31).
+            - An empty string turns the webhook off. The server never returns
+              the secret, see O(update_secrets).
+        type: str
+    update_secrets:
+        description:
+            - When to send the write-only GitOps secrets (O(gitops_webhook_secret)
+              and an inline O(gitops_source.password)).
+            - V(on_create) sends them only when the server has none stored (or,
+              for the password, when the repository URL changes), so the task
+              stays idempotent. V(always) sends them on every run and always
+              reports a change.
+        type: str
+        choices: ["on_create", "always"]
+        default: "on_create"
     insecure:
         description:
             - Disables SSL certificate verification
@@ -415,6 +521,32 @@ EXAMPLES = """
       bucket: "warpgate-recordings"
       region: "eu-west-1"
 
+- name: Store recordings in Azure Blob Storage (Warpgate 0.31)
+  plopoyop.warpgate.warpgate_parameters:
+    host: "https://warpgate.example.com"
+    token: "{{ warpgate_api_token }}"
+    recordings_enable: true
+    recordings_storage:
+      kind: "Azure"
+      account: "mywarpgatestorage"
+      container: "recordings"
+      prefix: ""
+      credentials:
+        mode: "ManagedIdentity"
+
+- name: Sync resources from a Git repository with GitOps (Warpgate 0.31)
+  plopoyop.warpgate.warpgate_parameters:
+    host: "https://warpgate.example.com"
+    token: "{{ warpgate_api_token }}"
+    gitops_source:
+      kind: "Git"
+      url: "https://git.example.com/infra/warpgate.git"
+      reference: "main"
+      path: "resources"
+      password: "{{ git_token }}"
+    gitops_sync_interval_seconds: 300
+    gitops_webhook_secret: "{{ gitops_webhook_secret }}"
+
 - name: Remove the custom logo (Warpgate 0.31)
   plopoyop.warpgate.warpgate_parameters:
     host: "https://warpgate.example.com"
@@ -430,6 +562,7 @@ parameters:
 """
 
 import hashlib
+import re
 
 from ansible.module_utils.basic import AnsibleModule
 from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client import (
@@ -471,20 +604,213 @@ def _drop_none(value):
     return value
 
 
+# (required, optional) fields of each recordings_storage kind and credential mode.
+STORAGE_KINDS = {
+    "Disk": (("path",), ()),
+    "S3": (
+        ("bucket", "region", "path_style", "prefix", "credentials"),
+        ("endpoint", "scratch_path", "serve_through_warpgate"),
+    ),
+    "Azure": (
+        ("account", "container", "prefix", "credentials"),
+        ("endpoint", "scratch_path", "serve_through_warpgate"),
+    ),
+}
+STORAGE_CREDENTIAL_MODES = {
+    "S3": {
+        "Auto": ((), ()),
+        "Static": (("access_key_id",), ("secret_access_key",)),
+    },
+    "Azure": {
+        "ManagedIdentity": ((), ("client_id",)),
+        "WorkloadIdentity": ((), ()),
+        "ServicePrincipal": (("tenant_id", "client_id"), ("client_secret",)),
+        "DeveloperTools": ((), ()),
+    },
+}
+
+
+def _check_fields(module, where, value, required, optional):
+    missing = [f for f in required if value.get(f) is None]
+    unexpected = sorted(set(value) - set(required) - set(optional) - {"kind", "mode"})
+    if missing:
+        module.fail_json(msg=f"{where} requires {', '.join(missing)}")
+    if unexpected:
+        module.fail_json(msg=f"{where} does not support {', '.join(unexpected)}")
+
+
+def validate_recordings_storage(module, storage):
+    """``storage`` has its unset options dropped. Warpgate silently ignores
+    unknown fields, which would otherwise report a change on every run."""
+    kind = storage["kind"]
+    _check_fields(
+        module, f"recordings_storage kind {kind}", storage, *STORAGE_KINDS[kind]
+    )
+    if kind == "Disk":
+        return
+    credentials = storage["credentials"]
+    modes = STORAGE_CREDENTIAL_MODES[kind]
+    mode = credentials["mode"]
+    if mode not in modes:
+        module.fail_json(
+            msg=f"recordings_storage kind {kind} supports the credential modes "
+            f"{', '.join(modes)}"
+        )
+    _check_fields(
+        module, f"recordings_storage credentials mode {mode}", credentials, *modes[mode]
+    )
+
+
 def _storage_comparable(storage):
     """Drop the values Warpgate 0.31 echoes for unset fields: the blanked
-    ``secret_access_key`` and the default ``serve_through_warpgate: false``."""
+    S3 / Azure secrets and the default ``serve_through_warpgate: false``."""
     storage = _drop_none(storage)
     if not isinstance(storage, dict):
         return storage
     if storage.get("serve_through_warpgate") is False:
         del storage["serve_through_warpgate"]
     credentials = storage.get("credentials")
-    if isinstance(credentials, dict) and credentials.get("secret_access_key") == "":
+    if isinstance(credentials, dict):
         storage["credentials"] = {
-            k: v for k, v in credentials.items() if k != "secret_access_key"
+            k: v
+            for k, v in credentials.items()
+            if not (k in ("secret_access_key", "client_secret") and v == "")
         }
     return storage
+
+
+MASK = "********"
+
+
+def _git_password_is_inline(password):
+    return bool(password) and not password.startswith("secret://")
+
+
+def _source_comparable(source):
+    source = _drop_none(source) or {}
+    password = source.get("password")
+    if password and not _git_password_is_inline(password):
+        return source
+    return {k: v for k, v in source.items() if k != "password"}
+
+
+GITOPS_OPTIONS = (
+    "gitops_source",
+    "gitops_prune",
+    "gitops_sync_on_startup",
+    "gitops_sync_interval_seconds",
+    "gitops_webhook_secret",
+)
+
+
+def validate_gitops(module, current):
+    """Reject what Warpgate would refuse (or, before 0.31, silently ignore)."""
+    if all(module.params.get(o) is None for o in GITOPS_OPTIONS):
+        return
+    if "gitops_prune" not in current:
+        module.fail_json(msg="The gitops_* options require Warpgate >= 0.31")
+    interval = module.params.get("gitops_sync_interval_seconds")
+    if interval is not None and interval < 0:
+        module.fail_json(msg="gitops_sync_interval_seconds must be >= 0")
+    secret = module.params.get("gitops_webhook_secret")
+    if secret and not 16 <= len(secret) <= 255:
+        module.fail_json(msg="gitops_webhook_secret must be 16 to 255 characters")
+    source = module.params.get("gitops_source")
+    if not source:
+        return
+    kind = source["kind"]
+    extra = [
+        k
+        for k in ("url", "reference", "username", "password", "path")
+        if source.get(k) is not None
+        and not (kind == "Git" or (kind == "Directory" and k == "path"))
+    ]
+    if extra:
+        module.fail_json(
+            msg=f"gitops_source: {', '.join(extra)} not supported with kind {kind}"
+        )
+    if kind != "Git":
+        return
+    if not re.match(r"^(https|file)://[^@/]*(/.*)?$", source["url"]):
+        module.fail_json(
+            msg="gitops_source.url must be an https:// URL without credentials"
+        )
+    path = source.get("path")
+    if path is not None and not re.match(r"^[^/\\.][^/\\]*(/[^/\\.][^/\\]*)*$", path):
+        module.fail_json(
+            msg="gitops_source.path must be relative to the repository root, "
+            "without segments starting with a dot"
+        )
+    if source.get("username") == "":
+        module.fail_json(msg="gitops_source.username must not be empty")
+
+
+def build_gitops_update(module, current):
+    """GitOps fields to send (Warpgate >= 0.31), ``None`` values clearing them.
+
+    The inline Git password and the webhook secret are write-only, so with
+    ``update_secrets=on_create`` they are only sent when nothing is stored yet
+    (or, for the password, when the repository URL changes).
+    """
+    always = module.params.get("update_secrets") == "always"
+    update = {}
+
+    for field in ("gitops_prune", "gitops_sync_on_startup"):
+        value = module.params.get(field)
+        if value is not None and value != current.get(field):
+            update[field] = value
+
+    interval = module.params.get("gitops_sync_interval_seconds")
+    if interval is not None:
+        interval = interval or None
+        if interval != current.get("gitops_sync_interval_seconds"):
+            update["gitops_sync_interval_seconds"] = interval
+
+    secret = module.params.get("gitops_webhook_secret")
+    if secret == "":
+        if current.get("gitops_webhook_secret_set"):
+            update["gitops_webhook_secret"] = None
+    elif secret is not None and (
+        always or not current.get("gitops_webhook_secret_set")
+    ):
+        update["gitops_webhook_secret"] = secret
+
+    source = module.params.get("gitops_source")
+    if source is not None:
+        current_source = current.get("gitops_source")
+        if source["kind"] == "Disabled":
+            if current_source is not None:
+                update["gitops_source"] = None
+        else:
+            fields = ("url", "reference", "username", "password", "path")
+            if source["kind"] == "Directory":
+                fields = ("path",)
+            desired = {"kind": source["kind"]}
+            desired.update({k: source[k] for k in fields if source.get(k) is not None})
+            password = desired.get("password")
+            same_url = (current_source or {}).get("url") == desired.get("url")
+            send_password = _git_password_is_inline(password) and (
+                always or not current.get("gitops_git_password_set") or not same_url
+            )
+            if not send_password and _git_password_is_inline(password):
+                desired["password"] = ""
+            compared_current = _source_comparable(current_source)
+            if not password and same_url:
+                # An omitted password keeps the stored one, reference included.
+                compared_current.pop("password", None)
+            if send_password or _source_comparable(desired) != compared_current:
+                update["gitops_source"] = desired
+    return update
+
+
+def _masked_gitops(update):
+    masked = dict(update)
+    if masked.get("gitops_webhook_secret"):
+        masked["gitops_webhook_secret"] = MASK
+    source = masked.get("gitops_source")
+    if source and _git_password_is_inline(source.get("password")):
+        masked["gitops_source"] = dict(source, password=MASK)
+    return masked
 
 
 def _parameters_to_update(desired, current):
@@ -520,6 +846,11 @@ def build_desired_parameters(module, current):
             desired[field] = merged_policy
         elif field == "recordings_storage":
             value = _drop_none(value)
+            validate_recordings_storage(module, value)
+            credentials = value.get("credentials") or {}
+            if credentials.get("mode") == "ServicePrincipal":
+                # Required on the wire; blank keeps the stored secret.
+                credentials.setdefault("client_secret", "")
             if _storage_comparable(value) != _storage_comparable(current.get(field)):
                 desired[field] = value
         else:
@@ -620,8 +951,10 @@ def main():
             type="dict",
             required=False,
             options=dict(
-                kind=dict(type="str", required=True, choices=["Disk", "S3"]),
+                kind=dict(type="str", required=True, choices=["Disk", "S3", "Azure"]),
                 path=dict(type="str"),
+                account=dict(type="str"),
+                container=dict(type="str"),
                 bucket=dict(type="str"),
                 region=dict(type="str"),
                 endpoint=dict(type="str"),
@@ -633,13 +966,50 @@ def main():
                     type="dict",
                     options=dict(
                         mode=dict(
-                            type="str", required=True, choices=["Auto", "Static"]
+                            type="str",
+                            required=True,
+                            choices=[
+                                "Auto",
+                                "Static",
+                                "ManagedIdentity",
+                                "WorkloadIdentity",
+                                "ServicePrincipal",
+                                "DeveloperTools",
+                            ],
                         ),
                         access_key_id=dict(type="str"),
                         secret_access_key=dict(type="str", no_log=True),
+                        tenant_id=dict(type="str"),
+                        client_id=dict(type="str"),
+                        client_secret=dict(type="str", no_log=True),
                     ),
                 ),
             ),
+        ),
+        gitops_source=dict(
+            type="dict",
+            required=False,
+            options=dict(
+                kind=dict(
+                    type="str", required=True, choices=["Git", "Directory", "Disabled"]
+                ),
+                url=dict(type="str"),
+                reference=dict(type="str"),
+                username=dict(type="str"),
+                password=dict(type="str", no_log=True),
+                path=dict(type="str"),
+            ),
+            required_if=[
+                ("kind", "Git", ("url", "reference")),
+                ("kind", "Directory", ("path",)),
+            ],
+        ),
+        gitops_prune=dict(type="bool", required=False),
+        gitops_sync_on_startup=dict(type="bool", required=False),
+        gitops_sync_interval_seconds=dict(type="int", required=False),
+        gitops_webhook_secret=dict(type="str", required=False, no_log=True),
+        update_secrets=dict(
+            type="str", default="on_create", choices=["on_create", "always"]
         ),
         insecure=dict(type="bool", default=False),
         timeout=dict(type="int", default=30),
@@ -679,21 +1049,24 @@ def main():
 
         current = get_parameters(client)
         desired = build_desired_parameters(module, current)
+        validate_gitops(module, current)
+        gitops = build_gitops_update(module, current)
+        shown = dict(_sanitize_params(desired), **_masked_gitops(gitops))
 
-        if desired != current:
+        if desired != current or gitops:
             result["changed"] = True
             result["diff"] = {
                 "before": _sanitize_params(current),
-                "after": _sanitize_params(desired),
+                "after": shown,
             }
             if not module.check_mode:
-                if _parameters_to_update(desired, current):
-                    update_parameters(client, desired)
+                if _parameters_to_update(desired, current) or gitops:
+                    update_parameters(client, desired, gitops)
                 if "logo" in desired:
                     set_logo(client, desired["logo"])
                 elif current.get("logo_etag") and desired.get("logo_etag") is None:
                     delete_logo(client)
-        result["parameters"] = _sanitize_params(desired)
+        result["parameters"] = shown
 
         module.exit_json(**result)
 

@@ -156,8 +156,23 @@ class TestRole:
             "name": "developers",
             "description": "Dev team",
             "is_default": True,
+            "provider": None,
         }
         assert Role.from_dict(data).to_dict() == data
+
+    def test_provider_label(self):
+        role = Role.from_dict(
+            {
+                "id": "r1",
+                "name": "developers",
+                "provider": {
+                    "id": "00000000-0000-0000-0000-000000000000",
+                    "label": "GitOps",
+                },
+            }
+        )
+        assert role.provider == "GitOps"
+        assert role.to_dict()["provider"] == "GitOps"
 
 
 # ---------------------------------------------------------------------------
@@ -294,8 +309,15 @@ class TestTarget:
             "allow_roles": ["r1"],
             "options": {"kind": "Ssh"},
             "rate_limit_bytes_per_second": 2048,
+            "provider": None,
         }
         assert Target.from_dict(data).to_dict() == data
+
+    def test_provider_label(self):
+        target = Target.from_dict(
+            {"id": "t1", "name": "web", "provider": {"id": "p1", "label": "GitOps"}}
+        )
+        assert target.provider == "GitOps"
 
     def test_to_dict_redacts_credentials(self):
         target = Target(
@@ -371,8 +393,20 @@ class TestTargetGroup:
         assert g.color == ""
 
     def test_to_dict_round_trip(self):
-        data = {"id": "g1", "name": "prod", "description": "Prod", "color": "Danger"}
+        data = {
+            "id": "g1",
+            "name": "prod",
+            "description": "Prod",
+            "color": "Danger",
+            "provider": None,
+        }
         assert TargetGroup.from_dict(data).to_dict() == data
+
+    def test_provider_without_label_falls_back_to_id(self):
+        group = TargetGroup.from_dict(
+            {"id": "g1", "name": "prod", "provider": {"id": "p1", "label": ""}}
+        )
+        assert group.provider == "p1"
 
 
 # ---------------------------------------------------------------------------

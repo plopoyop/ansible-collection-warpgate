@@ -6,6 +6,14 @@
     fail_msg: "warpgate_database_url must use an absolute sqlite path (e.g. sqlite:/var/lib/warpgate/db)"
     quiet: true
 
+- name: "Validate the user API token endpoint allowlist"
+  ansible.builtin.assert:
+    that:
+      - warpgate_http_user_api_token_allowed_endpoints is none or (warpgate_http_user_api_token_allowed_endpoints is sequence and warpgate_http_user_api_token_allowed_endpoints is not string)
+      - warpgate_http_user_api_token_allowed_endpoints is none or (warpgate_http_user_api_token_allowed_endpoints | ansible.builtin.reject('match', '^\\S+ /') | list | length == 0)
+    fail_msg: "warpgate_http_user_api_token_allowed_endpoints must be null or a list of \"<METHOD> <path>\" strings (e.g. \"GET /@warpgate/api/info\")"
+    quiet: true
+
 - name: "Validate the checksum"
   ansible.builtin.assert:
     that:

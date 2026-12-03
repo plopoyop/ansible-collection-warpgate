@@ -32,7 +32,7 @@ Installs Warpgate from the official release binary, configures the systemd servi
   roles:
     - role: plopoyop.warpgate.install
       vars:
-        warpgate_version: "0.30.0"
+        warpgate_version: "0.31.1"
         warpgate_admin_password: "{{ vault_warpgate_admin_password }}"
         warpgate_http_port: 8888
         warpgate_ssh_enabled: true
@@ -44,7 +44,7 @@ Key variables:
 
 | Variable | Default | Description |
 |---|---|---|
-| `warpgate_version` | `0.30.0` | Warpgate release version |
+| `warpgate_version` | `0.31.1` | Warpgate release version |
 | `warpgate_admin_password` | *(required)* | Admin password |
 | `warpgate_http_port` | `8888` | HTTPS listen port |
 | `warpgate_ssh_enabled` | `false` | Enable SSH proxy |
@@ -149,6 +149,7 @@ All modules support `check_mode` and `diff` mode (`--diff`).
 | `plopoyop.warpgate.warpgate_ticket` | Manage temporary access tickets |
 | `plopoyop.warpgate.warpgate_secret_backend` | Manage secret backends (Vault / OpenBao, Warpgate >= 0.30) |
 | `plopoyop.warpgate.warpgate_ssh_client_key` | Manage outbound SSH client keys (Warpgate >= 0.27) |
+| `plopoyop.warpgate.warpgate_gitops_sync` | Run a GitOps sync, or a dry run in check mode (Warpgate >= 0.31) |
 
 ### Info modules
 
@@ -163,9 +164,10 @@ variables — typically to remove entries that are no longer declared.
 | `plopoyop.warpgate.warpgate_admin_role_info` | `admin_roles` |
 | `plopoyop.warpgate.warpgate_group_info` | `target_groups` |
 | `plopoyop.warpgate.warpgate_target_info` | `targets` |
+| `plopoyop.warpgate.warpgate_gitops_info` | `latest`, `latest_success` (GitOps sync status, Warpgate >= 0.31) |
 
-Each accepts an exact-match filter (`username` for users, `name` for the others) or a
-partial `search` filter — the two are mutually exclusive. Without either one, the full
+Except `warpgate_gitops_info`, each accepts an exact-match filter (`username` for users,
+`name` for the others) or a partial `search` filter — the two are mutually exclusive. Without either one, the full
 collection is returned.
 
 ```yaml

@@ -362,3 +362,49 @@ class TestSshClientKeyPartialDelete:
             result, mod = _run_module(params)
         assert result["changed"] is True
         assert "at least one client key" in result["msg"]
+
+
+class TestSshClientKeyManagedByProvider:
+    def test_update_managed_key_fails(self):
+        existing = _existing(is_default=False, provider="GitOps")
+        params = _base_params()
+        with (
+            patch(
+                "warpgate_ssh_client_key.find_ssh_client_key_by_label",
+                return_value=existing,
+            ),
+            patch("warpgate_ssh_client_key.update_ssh_client_key") as mock_update,
+        ):
+            result, mod = _run_module(params)
+        mock_update.assert_not_called()
+        assert "managed by GitOps" in result["msg"]
+
+    def test_delete_by_label_checks_every_key_first(self):
+        manual = _existing(id="k1")
+        managed = _existing(id="k2", provider="GitOps")
+        params = _base_params(state="absent")
+        with (
+            patch(
+                "warpgate_ssh_client_key.get_ssh_client_keys",
+                return_value=[manual, managed],
+            ),
+            patch(
+                "warpgate_ssh_client_key.find_ssh_client_key_by_label",
+                return_value=manual,
+            ),
+            patch("warpgate_ssh_client_key.delete_ssh_client_key") as mock_del,
+        ):
+            result, mod = _run_module(params)
+        mock_del.assert_not_called()
+        assert "managed by GitOps" in result["msg"]
+
+    def test_unchanged_managed_key_is_ok(self):
+        existing = _existing(provider="GitOps")
+        params = _base_params()
+        with patch(
+            "warpgate_ssh_client_key.find_ssh_client_key_by_label",
+            return_value=existing,
+        ):
+            result, mod = _run_module(params)
+        mod.fail_json.assert_not_called()
+        assert result["changed"] is False

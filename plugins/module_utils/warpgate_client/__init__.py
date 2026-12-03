@@ -7,6 +7,7 @@ The client is organized by entity type, similar to the Terraform provider struct
 
 from .client import WarpgateAPIError, WarpgateClient, WarpgateClientError
 from .helpers import (
+    fail_if_managed,
     find_by_exact_name,
     find_id_by_exact_name,
     fold_username,
@@ -17,6 +18,7 @@ __all__ = [
     "WarpgateAPIError",
     "WarpgateClient",
     "WarpgateClientError",
+    "fail_if_managed",
     "find_by_exact_name",
     "find_id_by_exact_name",
     "fold_username",

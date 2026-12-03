@@ -9,7 +9,7 @@ from __future__ import annotations
 import urllib.parse
 from typing import Any
 
-from .client import WarpgateAPIError, path_segment
+from .client import WarpgateAPIError, path_segment, provider_label
 
 # TLS mode constants
 TLS_MODE_DISABLED = "Disabled"
@@ -71,6 +71,7 @@ class Target:
         allow_roles: list[str] | None = None,
         options: dict[str, Any] | None = None,
         rate_limit_bytes_per_second: int | None = None,
+        provider: str | None = None,
     ):
         self.id = id
         self.name = name
@@ -79,6 +80,7 @@ class Target:
         self.allow_roles = allow_roles or []
         self.options = options or {}
         self.rate_limit_bytes_per_second = rate_limit_bytes_per_second
+        self.provider = provider
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Target":
@@ -91,6 +93,7 @@ class Target:
             allow_roles=data.get("allow_roles", []),
             options=data.get("options", {}),
             rate_limit_bytes_per_second=data.get("rate_limit_bytes_per_second"),
+            provider=provider_label(data),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -103,6 +106,7 @@ class Target:
             "allow_roles": list(self.allow_roles),
             "options": redact_options(self.options),
             "rate_limit_bytes_per_second": self.rate_limit_bytes_per_second,
+            "provider": self.provider,
         }
 
 

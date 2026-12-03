@@ -15,6 +15,9 @@ short_description: Manages Warpgate roles
 
 description:
     - This module allows to create, modify and delete roles in Warpgate.
+    - With Warpgate >= 0.31, a role managed by a provider (GitOps) is
+      read-only through the admin API; the module fails instead of changing
+      or deleting it.
 
 version_added: "1.0.0"
 
@@ -143,6 +146,8 @@ from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client 
     WarpgateAPIError,
     WarpgateClient,
     WarpgateClientError,
+    fail_if_managed,
+    find_by_exact_name,
     find_id_by_exact_name,
 )
 from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client.role import (
@@ -211,6 +216,7 @@ def main():
 
         # If state=absent, delete the role
         if state == "absent":
+            existing = None
             if role_id:
                 existing = get_role(client, role_id)
                 if existing is None:
@@ -226,9 +232,11 @@ def main():
                     )
             else:
                 # Search for role by name
-                role_id = find_id_by_exact_name(get_roles, client, name)
+                existing = find_by_exact_name(get_roles, client, name)
+                role_id = existing.id if existing else None
 
             if role_id:
+                fail_if_managed(module, "Role", existing.name, existing.provider)
                 if not module.check_mode:
                     delete_role(client, role_id)
                 result["changed"] = True
@@ -263,6 +271,9 @@ def main():
                     needs_update = True
 
                 if needs_update:
+                    fail_if_managed(
+                        module, "Role", existing_role.name, existing_role.provider
+                    )
                     result["diff"] = {
                         "before": {
                             "name": existing_role.name,

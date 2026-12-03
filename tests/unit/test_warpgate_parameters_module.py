@@ -117,6 +117,12 @@ def _base_params(**overrides):
         analytics_normal=None,
         recordings_enable=None,
         recordings_storage=None,
+        gitops_source=None,
+        gitops_prune=None,
+        gitops_sync_on_startup=None,
+        gitops_sync_interval_seconds=None,
+        gitops_webhook_secret=None,
+        update_secrets="on_create",
         insecure=False,
         timeout=30,
     )
@@ -207,6 +213,22 @@ class TestParametersClient:
     def test_delete_logo(self, mock_client):
         delete_logo(mock_client)
         mock_client._request.assert_called_once_with("DELETE", "/parameters/logo")
+
+    def test_update_parameters_sends_gitops_nulls(self, mock_client):
+        update_parameters(
+            mock_client,
+            dict(CURRENT),
+            {"gitops_source": None, "gitops_sync_interval_seconds": None},
+        )
+        body = mock_client._request.call_args[0][2]
+        assert body["gitops_source"] is None
+        assert body["gitops_sync_interval_seconds"] is None
+
+    def test_update_parameters_never_round_trips_gitops(self, mock_client):
+        values = dict(CURRENT)
+        values["gitops_source"] = {"kind": "Directory", "path": "/srv"}
+        update_parameters(mock_client, values)
+        assert "gitops_source" not in mock_client._request.call_args[0][2]
 
 
 # ---------------------------------------------------------------------------
@@ -639,3 +661,456 @@ class TestParametersModule:
         # unmanaged storage is round-tripped unchanged from the server
         assert sent["recordings_storage"] == CURRENT["recordings_storage"]
         assert result["changed"] is True
+
+
+AZURE_CURRENT = {
+    "kind": "Azure",
+    "account": "mywarpgatestorage",
+    "container": "recordings",
+    "endpoint": None,
+    "prefix": "",
+    "scratch_path": None,
+    "serve_through_warpgate": False,
+    "credentials": {
+        "mode": "ServicePrincipal",
+        "tenant_id": "tenant",
+        "client_id": "client",
+        "client_secret": "",
+    },
+}
+
+
+def _azure_param(**overrides):
+    storage = {
+        "kind": "Azure",
+        "path": None,
+        "account": "mywarpgatestorage",
+        "container": "recordings",
+        "bucket": None,
+        "region": None,
+        "endpoint": None,
+        "path_style": None,
+        "prefix": "",
+        "scratch_path": None,
+        "serve_through_warpgate": None,
+        "credentials": {
+            "mode": "ServicePrincipal",
+            "access_key_id": None,
+            "secret_access_key": None,
+            "tenant_id": "tenant",
+            "client_id": "client",
+            "client_secret": None,
+        },
+    }
+    storage.update(overrides)
+    return storage
+
+
+class TestAzureRecordingsStorage:
+    def _run(self, storage, current_storage=None):
+        current = dict(
+            CURRENT, recordings_storage=dict(current_storage or AZURE_CURRENT)
+        )
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=current),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+        ):
+            result, mod = _run_module(_base_params(recordings_storage=storage))
+        return result, mock_update
+
+    def test_unchanged_azure_storage_is_idempotent(self):
+        result, mock_update = self._run(_azure_param())
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_container_change_is_sent(self):
+        result, mock_update = self._run(_azure_param(container="other"))
+        sent = mock_update.call_args[0][1]["recordings_storage"]
+        assert sent["container"] == "other"
+        assert sent["credentials"]["mode"] == "ServicePrincipal"
+        assert "access_key_id" not in sent["credentials"]
+        assert result["changed"] is True
+
+    def test_client_secret_reports_change(self):
+        credentials = dict(_azure_param()["credentials"], client_secret="s3cr3t")
+        result, mock_update = self._run(_azure_param(credentials=credentials))
+        sent = mock_update.call_args[0][1]["recordings_storage"]
+        assert sent["credentials"]["client_secret"] == "s3cr3t"
+        assert result["changed"] is True
+
+    def test_change_without_secret_sends_blank_secret(self):
+        result, mock_update = self._run(_azure_param(prefix="wg/"))
+        sent = mock_update.call_args[0][1]["recordings_storage"]
+        assert sent["credentials"]["client_secret"] == ""
+        assert sent["prefix"] == "wg/"
+
+    @pytest.mark.parametrize(
+        ("credentials", "current_credentials"),
+        [
+            (
+                {"mode": "ManagedIdentity", "client_id": None},
+                {"mode": "ManagedIdentity", "client_id": None},
+            ),
+            (
+                {"mode": "ManagedIdentity", "client_id": "uami"},
+                {"mode": "ManagedIdentity", "client_id": "uami"},
+            ),
+            ({"mode": "WorkloadIdentity"}, {"mode": "WorkloadIdentity"}),
+            ({"mode": "DeveloperTools"}, {"mode": "DeveloperTools"}),
+        ],
+    )
+    def test_other_credential_modes_are_idempotent(
+        self, credentials, current_credentials
+    ):
+        result, mock_update = self._run(
+            _azure_param(credentials=credentials),
+            current_storage=dict(AZURE_CURRENT, credentials=current_credentials),
+        )
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    @pytest.mark.parametrize(
+        ("storage", "message"),
+        [
+            (_azure_param(prefix=None), "requires prefix"),
+            (_azure_param(bucket="b"), "does not support bucket"),
+            (
+                _azure_param(credentials={"mode": "Static", "access_key_id": "k"}),
+                "supports the credential modes",
+            ),
+            (
+                _azure_param(
+                    credentials={"mode": "WorkloadIdentity", "client_id": "c"}
+                ),
+                "does not support client_id",
+            ),
+            (
+                _azure_param(
+                    credentials={"mode": "ServicePrincipal", "client_id": "c"}
+                ),
+                "requires tenant_id",
+            ),
+            (
+                {
+                    "kind": "S3",
+                    "bucket": "b",
+                    "region": "r",
+                    "path_style": False,
+                    "prefix": "",
+                    "credentials": {"mode": "Static", "client_id": "c"},
+                },
+                "requires access_key_id",
+            ),
+            ({"kind": "Disk", "path": "/r", "bucket": "b"}, "does not support bucket"),
+        ],
+    )
+    def test_invalid_storage_fails_before_api(self, storage, message):
+        result, mock_update = self._run(storage)
+        mock_update.assert_not_called()
+        assert message in result["msg"]
+
+    def test_argument_spec_accepts_azure(self):
+        captured = {}
+
+        def fake_module(argument_spec, **kwargs):
+            captured.update(argument_spec)
+            raise SystemExit
+
+        with (
+            patch("warpgate_parameters.AnsibleModule", side_effect=fake_module),
+            pytest.raises(SystemExit),
+        ):
+            warpgate_parameters.main()
+        storage = {
+            "kind": "Azure",
+            "account": "a",
+            "container": "c",
+            "prefix": "",
+            "credentials": {
+                "mode": "ServicePrincipal",
+                "tenant_id": "t",
+                "client_id": "c",
+                "client_secret": "azure_DISTINCT_SECRET",
+            },
+        }
+        result = ArgumentSpecValidator(captured).validate(
+            {"host": "https://h", "token": "t", "recordings_storage": storage}
+        )
+        assert not result.error_messages
+        assert "azure_DISTINCT_SECRET" in result._no_log_values
+
+
+GIT_SOURCE = {
+    "kind": "Git",
+    "url": "https://git.example.com/infra/warpgate.git",
+    "reference": "main",
+    "username": None,
+    "password": "",
+    "path": "resources",
+}
+
+
+def _gitops_current(**overrides):
+    current = dict(CURRENT)
+    current.update(
+        gitops_source=dict(GIT_SOURCE),
+        gitops_prune=False,
+        gitops_sync_on_startup=True,
+        gitops_sync_interval_seconds=300,
+        gitops_webhook_secret_set=True,
+        gitops_git_password_set=True,
+    )
+    current.update(overrides)
+    return current
+
+
+def _git_param(**overrides):
+    source = {
+        "kind": "Git",
+        "url": "https://git.example.com/infra/warpgate.git",
+        "reference": "main",
+        "username": None,
+        "password": "ghp_DISTINCT_TOKEN_123",
+        "path": "resources",
+    }
+    source.update(overrides)
+    return source
+
+
+class TestGitopsParameters:
+    def _run(self, current, check_mode=False, **params):
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=current),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+        ):
+            result, mod = _run_module(_base_params(**params), check_mode=check_mode)
+        gitops = mock_update.call_args[0][2] if mock_update.called else None
+        return result, mock_update, gitops
+
+    def test_unchanged_with_stored_secrets_is_idempotent(self):
+        result, mock_update, _gitops = self._run(
+            _gitops_current(),
+            gitops_source=_git_param(),
+            gitops_webhook_secret="a-webhook-secret-16",
+            gitops_sync_interval_seconds=300,
+            gitops_sync_on_startup=True,
+        )
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_source_without_password_is_idempotent(self):
+        result, mock_update, _gitops = self._run(
+            _gitops_current(), gitops_source=_git_param(password=None)
+        )
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_reference_change_keeps_stored_password(self):
+        result, _update, gitops = self._run(
+            _gitops_current(), gitops_source=_git_param(reference="v2")
+        )
+        assert gitops["gitops_source"]["reference"] == "v2"
+        assert gitops["gitops_source"]["password"] == ""
+        assert result["changed"] is True
+
+    def test_url_change_sends_password(self):
+        result, _update, gitops = self._run(
+            _gitops_current(),
+            gitops_source=_git_param(url="https://git.example.com/other.git"),
+        )
+        assert gitops["gitops_source"]["password"] == "ghp_DISTINCT_TOKEN_123"
+        assert result["diff"]["after"]["gitops_source"]["password"] == "********"
+
+    def test_password_sent_when_none_stored(self):
+        _result, _update, gitops = self._run(
+            _gitops_current(gitops_git_password_set=False),
+            gitops_source=_git_param(),
+        )
+        assert gitops["gitops_source"]["password"] == "ghp_DISTINCT_TOKEN_123"
+
+    def test_update_secrets_always(self):
+        result, _update, gitops = self._run(
+            _gitops_current(),
+            gitops_source=_git_param(),
+            gitops_webhook_secret="a-webhook-secret-16",
+            update_secrets="always",
+        )
+        assert gitops["gitops_source"]["password"] == "ghp_DISTINCT_TOKEN_123"
+        assert gitops["gitops_webhook_secret"] == "a-webhook-secret-16"
+        assert result["parameters"]["gitops_webhook_secret"] == "********"
+        assert "a-webhook-secret-16" not in str(result)
+        assert "ghp_DISTINCT_TOKEN_123" not in str(result)
+
+    def test_secret_reference_password_is_compared(self):
+        current = _gitops_current(
+            gitops_source=dict(GIT_SOURCE, password="secret://vault/kv/git#token")
+        )
+        result, mock_update, _gitops = self._run(
+            current, gitops_source=_git_param(password="secret://vault/kv/git#token")
+        )
+        mock_update.assert_not_called()
+        result, _update, gitops = self._run(
+            current, gitops_source=_git_param(password="secret://vault/kv/git#other")
+        )
+        assert gitops["gitops_source"]["password"] == "secret://vault/kv/git#other"
+
+    def test_directory_source(self):
+        _result, _update, gitops = self._run(
+            _gitops_current(),
+            gitops_source={
+                "kind": "Directory",
+                "url": None,
+                "reference": None,
+                "username": None,
+                "password": None,
+                "path": "/srv/warpgate",
+            },
+        )
+        assert gitops["gitops_source"] == {"kind": "Directory", "path": "/srv/warpgate"}
+
+    def test_disable_source_webhook_and_interval(self):
+        result, _update, gitops = self._run(
+            _gitops_current(),
+            gitops_source={"kind": "Disabled"},
+            gitops_webhook_secret="",
+            gitops_sync_interval_seconds=0,
+        )
+        assert gitops == {
+            "gitops_source": None,
+            "gitops_webhook_secret": None,
+            "gitops_sync_interval_seconds": None,
+        }
+        assert result["changed"] is True
+
+    def test_disable_already_disabled_is_noop(self):
+        current = _gitops_current(
+            gitops_source=None,
+            gitops_webhook_secret_set=False,
+            gitops_sync_interval_seconds=None,
+        )
+        result, mock_update, _gitops = self._run(
+            current,
+            gitops_source={"kind": "Disabled"},
+            gitops_webhook_secret="",
+            gitops_sync_interval_seconds=0,
+        )
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_check_mode_sends_nothing(self):
+        result, mock_update, _gitops = self._run(
+            _gitops_current(), check_mode=True, gitops_prune=True
+        )
+        mock_update.assert_not_called()
+        assert result["changed"] is True
+
+    def test_omitted_password_keeps_secret_reference(self):
+        current = _gitops_current(
+            gitops_source=dict(GIT_SOURCE, password="secret://vault/kv/git#token")
+        )
+        result, mock_update, _gitops = self._run(
+            current, gitops_source=_git_param(password=None)
+        )
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_url_change_without_password_sends_none(self):
+        _result, _update, gitops = self._run(
+            _gitops_current(),
+            gitops_source=_git_param(
+                url="https://git.example.com/o.git", password=None
+            ),
+        )
+        assert "password" not in gitops["gitops_source"]
+
+    def test_webhook_secret_sent_when_none_stored(self):
+        _result, _update, gitops = self._run(
+            _gitops_current(gitops_webhook_secret_set=False),
+            gitops_webhook_secret="a-webhook-secret-16",
+        )
+        assert gitops == {"gitops_webhook_secret": "a-webhook-secret-16"}
+
+    def test_prune_and_startup_changes(self):
+        result, _update, gitops = self._run(
+            _gitops_current(), gitops_prune=True, gitops_sync_on_startup=False
+        )
+        assert gitops == {"gitops_prune": True, "gitops_sync_on_startup": False}
+        assert result["diff"]["before"]["gitops_prune"] is False
+        assert result["diff"]["after"]["gitops_prune"] is True
+
+    def test_directory_to_git_sends_password(self):
+        current = _gitops_current(
+            gitops_source={"kind": "Directory", "path": "/srv"},
+            gitops_git_password_set=False,
+        )
+        _result, _update, gitops = self._run(current, gitops_source=_git_param())
+        assert gitops["gitops_source"]["password"] == "ghp_DISTINCT_TOKEN_123"
+
+    def test_warpgate_030_fails(self):
+        result, mock_update, _gitops = self._run(dict(CURRENT), gitops_prune=True)
+        mock_update.assert_not_called()
+        assert result["msg"] == "The gitops_* options require Warpgate >= 0.31"
+
+    @pytest.mark.parametrize(
+        ("params", "message"),
+        [
+            ({"gitops_sync_interval_seconds": -1}, "must be >= 0"),
+            ({"gitops_webhook_secret": "short"}, "16 to 255"),
+            (
+                {"gitops_source": _git_param(url="https://u:p@git.example.com/a")},
+                "without credentials",
+            ),
+            ({"gitops_source": _git_param(url="http://git.example.com/a")}, "https://"),
+            ({"gitops_source": _git_param(path="/etc")}, "relative"),
+            ({"gitops_source": _git_param(path="a/.git")}, "relative"),
+            ({"gitops_source": _git_param(username="")}, "username"),
+            (
+                {
+                    "gitops_source": {
+                        "kind": "Directory",
+                        "url": "https://git.example.com/a",
+                        "path": "/srv",
+                    }
+                },
+                "url not supported with kind Directory",
+            ),
+        ],
+    )
+    def test_invalid_input_fails_before_api(self, params, message):
+        result, mock_update, _gitops = self._run(_gitops_current(), **params)
+        mock_update.assert_not_called()
+        assert message in result["msg"]
+
+
+class TestGitopsArgumentSpec:
+    def test_spec_validates_kind_and_masks_password(self):
+        captured = {}
+
+        def fake_module(argument_spec, **kwargs):
+            captured.update(argument_spec)
+            raise SystemExit
+
+        with (
+            patch("warpgate_parameters.AnsibleModule", side_effect=fake_module),
+            pytest.raises(SystemExit),
+        ):
+            warpgate_parameters.main()
+        validator = ArgumentSpecValidator(captured)
+        base = {"host": "https://h", "token": "t"}
+        missing = validator.validate(
+            dict(base, gitops_source={"kind": "Git", "url": "https://g/a"})
+        )
+        assert missing.error_messages
+        ok = validator.validate(
+            dict(
+                base,
+                gitops_source={
+                    "kind": "Git",
+                    "url": "https://g/a",
+                    "reference": "main",
+                    "password": "ghp_DISTINCT_TOKEN_123",
+                },
+            )
+        )
+        assert not ok.error_messages
+        assert "ghp_DISTINCT_TOKEN_123" in ok._no_log_values

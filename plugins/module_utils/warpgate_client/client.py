@@ -248,6 +248,14 @@ class WarpgateAPIError(WarpgateClientError):
         super().__init__(f"API request failed with status {status_code}: {message}")
 
 
+def provider_label(data: dict[str, Any]) -> str | None:
+    """Label of the provider (e.g. GitOps, Warpgate >= 0.31) managing a resource."""
+    provider = data.get("provider")
+    if not provider:
+        return None
+    return provider.get("label") or provider.get("id")
+
+
 class _SameOriginRedirectHandler(HTTPRedirectHandler):
     """Refuse redirects to another scheme, host or port: the API token and the
     session cookie would be sent there."""

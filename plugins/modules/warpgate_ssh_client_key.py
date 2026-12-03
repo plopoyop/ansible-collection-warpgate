@@ -22,6 +22,9 @@ description:
     - Keys are identified by their O(label); the private key is never returned
       by the API, so re-importing an existing label is skipped (idempotent) and
       rotating the key material requires removing and re-adding it.
+    - With Warpgate >= 0.31, a key managed by a provider (GitOps) is
+      read-only through the admin API; the module fails instead of changing
+      or deleting it.
 
 version_added: "2.4.0"
 
@@ -158,6 +161,7 @@ from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client 
     WarpgateAPIError,
     WarpgateClient,
     WarpgateClientError,
+    fail_if_managed,
 )
 from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client.ssh_client_key import (
     delete_ssh_client_key,
@@ -264,6 +268,8 @@ def main():
                 if key_id
                 else [k for k in get_ssh_client_keys(client) if k.label == label]
             )
+            for key in to_delete:
+                fail_if_managed(module, "SSH client key", key.label, key.provider)
             if not module.check_mode:
                 for key in to_delete:
                     try:
@@ -297,6 +303,9 @@ def main():
                 is_default
             )
             if needs_update:
+                fail_if_managed(
+                    module, "SSH client key", existing.label, existing.provider
+                )
                 result["diff"] = {
                     "before": {
                         "label": existing.label,

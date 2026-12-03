@@ -55,6 +55,9 @@
           - _verify_parameters.json.mfa_enforcement == "Off"
           - _verify_parameters.json.mfa_policy_exempt_sso_users | bool
           - _verify_parameters.json.admin_approval_timeout_seconds == 600
+          - _verify_parameters.json.logo_etag == (warpgate_parameters.logo | ansible.builtin.hash('sha256'))
+          - _verify_parameters.json.gitops_webhook_secret_set | bool
+          - not (_verify_parameters.json.gitops_sync_on_startup | bool)
         fail_msg: "Global parameters were not applied as declared"
         success_msg: "Global parameters match the declared values"
 
@@ -79,6 +82,9 @@
         open_targets_in_new_tab: "{{ warpgate_parameters.open_targets_in_new_tab }}"
         banner: "{{ warpgate_parameters.banner }}"
         mfa_enforcement: "{{ warpgate_parameters.mfa_enforcement }}"
+        logo: "{{ warpgate_parameters.logo }}"
+        gitops_webhook_secret: "{{ warpgate_parameters.gitops_webhook_secret }}"
+        gitops_sync_on_startup: "{{ warpgate_parameters.gitops_sync_on_startup }}"
       register: _verify_parameters_idem
 
     - name: "Assert re-applying the parameters reports no change"
@@ -241,6 +247,28 @@
           - (_verify_targets.json | selectattr('name', 'equalto', 'web-no-headers') | first).options.headers | default({}, true) == {}
           - (_verify_targets.json | selectattr('name', 'equalto', 'web-with-headers') | first).options.headers['X-Forwarded-Proto'] == 'https'
         quiet: true
+
+    - name: "Assert the Kubernetes target impersonation mode"
+      ansible.builtin.assert:
+        that:
+          - "(_verify_targets.json | selectattr('name', 'equalto', 'k8s-cluster') | first).options.impersonation == 'WarpgateUsername'"
+        quiet: true
+
+    - name: "Re-apply the Kubernetes target to assert idempotence"
+      plopoyop.warpgate.warpgate_target:
+        name: "{{ _k8s_target.name }}"
+        description: "{{ _k8s_target.description }}"
+        roles: "{{ _k8s_target.roles }}"
+        kubernetes_options: "{{ _k8s_target.kubernetes_options }}"
+      vars:
+        _k8s_target: "{{ warpgate_targets | selectattr('name', 'equalto', 'k8s-cluster') | first }}"
+      register: "_verify_k8s_idem"
+
+    - name: "Assert re-applying the Kubernetes target reports no change"
+      ansible.builtin.assert:
+        that:
+          - "_verify_k8s_idem is not changed"
+        fail_msg: "warpgate_target is not idempotent for a Kubernetes target"
 
     - name: "Assert target rate_limit_bytes_per_second when configured"
       ansible.builtin.assert:
@@ -620,3 +648,84 @@
     # absolute active-session count is no longer a valid leak metric. The
     # client still calls logout() in a finally block; there is no user-facing
     # API to end the lingering session.
+
+    # ---- Verify SSO credentials matched by subject (Warpgate 0.31) ----
+    - name: "Get the SSO credentials of the first user"
+      ansible.builtin.uri:
+        url: "{{ warpgate_api_host }}users/{{ _verify_user_map[warpgate_users[0].name] }}/credentials/sso"
+        method: GET
+        validate_certs: "{{ not warpgate_api_insecure }}"
+        headers: "{{ _verify_auth_headers }}"
+        status_code: [200]
+        timeout: 10
+      register: "_verify_sso"
+
+    - name: "Assert the SSO credentials by email and by subject exist"
+      ansible.builtin.assert:
+        that:
+          - "'molecule-subject-1' in (_verify_sso.json | map(attribute='subject') | list)"
+          - "'dave@example.com' in (_verify_sso.json | map(attribute='email') | list)"
+        fail_msg: "SSO credentials mismatch: {{ _verify_sso.json }}"
+
+    - name: "Re-apply the SSO credentials to assert idempotence"
+      plopoyop.warpgate.warpgate_user:
+        username: "{{ warpgate_users[0].name }}"
+        description: "{{ warpgate_users[0].description }}"
+        sso_credentials: "{{ warpgate_users[0].sso_credentials }}"
+      register: "_verify_sso_idem"
+
+    - name: "Assert re-applying the SSO credentials reports no change"
+      ansible.builtin.assert:
+        that:
+          - "_verify_sso_idem is not changed"
+        fail_msg: "warpgate_user is not idempotent for SSO credentials"
+
+    # ---- Verify GitOps (Warpgate 0.31) ----
+    - name: "Preview the GitOps resources in check mode"
+      plopoyop.warpgate.warpgate_gitops_sync:
+        yaml: "{{ molecule_gitops_yaml }}"
+      check_mode: true
+      register: "_verify_gitops_preview"
+
+    - name: "Sync the GitOps resources"
+      plopoyop.warpgate.warpgate_gitops_sync:
+        yaml: "{{ molecule_gitops_yaml }}"
+      register: "_verify_gitops_sync"
+
+    - name: "Sync the same GitOps resources again"
+      plopoyop.warpgate.warpgate_gitops_sync:
+        yaml: "{{ molecule_gitops_yaml }}"
+      register: "_verify_gitops_resync"
+
+    - name: "Read the GitOps sync status"
+      plopoyop.warpgate.warpgate_gitops_info:
+      register: "_verify_gitops_info"
+
+    - name: "Look up the GitOps-managed role"
+      plopoyop.warpgate.warpgate_role_info:
+        name: "gitops-managed"
+      register: "_verify_gitops_role"
+
+    - name: "Try to change the GitOps-managed role"
+      plopoyop.warpgate.warpgate_role:
+        name: "gitops-managed"
+        description: "Changed by Ansible"
+      register: "_verify_gitops_role_change"
+      ignore_errors: true
+
+    - name: "Assert the GitOps sync, its idempotence and the ownership guard"
+      ansible.builtin.assert:
+        that:
+          - "_verify_gitops_preview is changed"
+          - "_verify_gitops_preview.plan | selectattr('name', 'equalto', 'gitops-managed') | list | length == 1"
+          - "_verify_gitops_sync is changed"
+          - "_verify_gitops_sync.sync.status == 'Applied'"
+          - "_verify_gitops_resync is not changed"
+          - "_verify_gitops_info.latest_success is not none"
+          - "_verify_gitops_role.roles[0].provider == 'GitOps'"
+          - "_verify_gitops_role_change is failed"
+          - "'managed by GitOps' in _verify_gitops_role_change.msg"
+        fail_msg: >-
+          GitOps mismatch: preview={{ _verify_gitops_preview }} sync={{ _verify_gitops_sync }}
+          resync={{ _verify_gitops_resync }} role={{ _verify_gitops_role }}
+          change={{ _verify_gitops_role_change }}

@@ -13,20 +13,26 @@ from __future__ import annotations
 import urllib.parse
 from typing import Any
 
-from .client import WarpgateAPIError, path_segment
+from .client import WarpgateAPIError, path_segment, provider_label
 
 
 class Role:
     """Represents a Warpgate access role"""
 
     def __init__(
-        self, id: str, name: str, description: str = "", is_default: bool = False
+        self,
+        id: str,
+        name: str,
+        description: str = "",
+        is_default: bool = False,
+        provider: str | None = None,
     ):
         self.id = id
         self.name = name
         self.description = description
         # Warpgate >= 0.24: default roles are auto-assigned to new users.
         self.is_default = is_default
+        self.provider = provider
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Role":
@@ -36,6 +42,7 @@ class Role:
             name=data["name"],
             description=data.get("description", ""),
             is_default=bool(data.get("is_default", False)),
+            provider=provider_label(data),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -45,6 +52,7 @@ class Role:
             "name": self.name,
             "description": self.description,
             "is_default": self.is_default,
+            "provider": self.provider,
         }
 
 
