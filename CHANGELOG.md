@@ -17,6 +17,7 @@
 
 **Merged pull requests:**
 
+- feat\(deps\): update podman \(6.1.4 → 6.2.1\) [\#200](https://github.com/plopoyop/ansible-collection-warpgate/pull/200) ([plopoyop](https://github.com/plopoyop))
 - feat: Warpgate 0.31 follow-ups \(GitOps, Azure storage, provider-managed resources\) [\#198](https://github.com/plopoyop/ansible-collection-warpgate/pull/198) ([plopoyop](https://github.com/plopoyop))
 - feat\(modules\): support Warpgate 0.31 admin API [\#197](https://github.com/plopoyop/ansible-collection-warpgate/pull/197) ([plopoyop](https://github.com/plopoyop))
 - fix\(deps\): update git \(2.56.0 → 2.56.1\) [\#195](https://github.com/plopoyop/ansible-collection-warpgate/pull/195) ([plopoyop](https://github.com/plopoyop))
