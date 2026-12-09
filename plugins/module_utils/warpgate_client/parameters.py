@@ -43,6 +43,10 @@ webhook secret are write-only: ``GET`` blanks the inline password and only
 reports ``gitops_git_password_set`` / ``gitops_webhook_secret_set``. A blank
 password on update keeps the stored one while the URL is unchanged, and
 ``null`` clears a nullable setting.
+
+Warpgate 0.32 adds the post-quantum policies (``post_quantum_only_*``,
+``ssh_post_quantum_host_key_enabled``) and the pre-authentication connection
+limits (``lp_preauth_*``).
 """
 
 from __future__ import annotations
@@ -87,6 +91,13 @@ PARAMETER_FIELDS = (
     "lp_user_auto_unlock",
     "lp_user_lockout_duration_seconds",
     "lp_user_exempt_admins",
+    "lp_preauth_max_connections",
+    "lp_preauth_max_connections_per_source",
+    "lp_preauth_timeout_seconds",
+    "ssh_post_quantum_host_key_enabled",
+    "post_quantum_only_clients",
+    "post_quantum_only_services",
+    "post_quantum_only_targets",
     "banner",
     "web_clients_enabled",
     "web_auth_max_age_seconds",
@@ -154,15 +165,16 @@ def update_parameters(
     """
     Updates the global parameters in Warpgate.
 
-    Every field of the ``ParameterUpdate`` schema is optional (Warpgate >= 0.26);
-    callers should still pass a full object (current values merged with the
-    desired changes) so unspecified fields are preserved. Keys not in
+    Every field of the ``ParameterUpdate`` schema is optional (Warpgate >= 0.26)
+    and omitted ones keep their value, so callers pass only the fields to
+    change: Warpgate >= 0.32 requires ``config_edit`` for the regular fields and
+    ``gitops_manage`` for the ``gitops_*`` ones. Keys not in
     :data:`PARAMETER_FIELDS` (e.g. the deprecated ``minimize_password_login``)
     and ``None`` values are dropped from the request body.
 
     Args:
         client: WarpgateClient instance
-        values: Full parameters object to send (unknown keys are dropped)
+        values: Parameters to change (unknown keys are dropped)
         gitops: GitOps fields to change, sent as is (``None`` clears them)
     """
     body = {k: v for k, v in values.items() if k in PARAMETER_FIELDS and v is not None}

@@ -110,8 +110,10 @@ the other parameters keep their current server-side value.
 See the warpgate_parameters module documentation for the full key list,
 including the login-protection (v0.26), banner / web-client /
 session-recording (v0.27), MFA / session-approval (v0.29), the custom
-logo (v0.31+, an empty string removes it) and the GitOps (gitops_*,
-update_secrets, v0.31+) parameters.
+logo (v0.31+, an empty string removes it), the GitOps (gitops_*,
+update_secrets, v0.31+) and the post-quantum / pre-authentication limit
+(post_quantum_only_*, ssh_post_quantum_host_key_enabled, lp_preauth_*,
+v0.32+) parameters.
 
 **_Type:_** dict<br />
 
@@ -230,7 +232,8 @@ default_database_name / idle_timeout on mysql_options / postgres_options,
 iam_role on mysql/postgres options (mutually exclusive with password).
 Optional v0.25+ fields: jump_host / iam_role on ssh_options,
 iam_role on kubernetes_options, protocol_version on postgres_options.
-Optional v0.31+ field: impersonation on kubernetes_options.
+Optional v0.31+ field: impersonation on kubernetes_options. Optional v0.32+
+fields: crypto_level on ssh_options and on every tls block.
 
 **_Type:_** list<br />
 
