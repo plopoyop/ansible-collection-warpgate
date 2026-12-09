@@ -174,6 +174,58 @@ class TestBuildTargetOptions:
         assert opts["auth"]["kind"] == "Token"
         assert opts["impersonation"] == "Off"
 
+    def test_ssh_crypto_level_overrides_allow_insecure_algos(self):
+        mod = self._make_module(
+            ssh_options={
+                "host": "10.0.0.1",
+                "port": 22,
+                "username": "admin",
+                "allow_insecure_algos": True,
+                "crypto_level": "PostQuantumOnly",
+                "public_key_auth": {},
+            }
+        )
+        opts = warpgate_target.build_target_options(mod)
+        assert opts["crypto_level"] == "PostQuantumOnly"
+        assert opts["allow_insecure_algos"] is False
+
+    def test_ssh_without_crypto_level_omits_it(self):
+        mod = self._make_module(
+            ssh_options={
+                "host": "10.0.0.1",
+                "port": 22,
+                "username": "admin",
+                "allow_insecure_algos": False,
+                "public_key_auth": {},
+            }
+        )
+        assert "crypto_level" not in warpgate_target.build_target_options(mod)
+
+    def test_tls_crypto_level(self):
+        mod = self._make_module(
+            http_options={
+                "url": "https://x",
+                "tls": {
+                    "mode": "Required",
+                    "verify": True,
+                    "crypto_level": "PostQuantumOnly",
+                },
+            }
+        )
+        opts = warpgate_target.build_target_options(mod)
+        assert opts["tls"] == {
+            "mode": "Required",
+            "verify": True,
+            "crypto_level": "PostQuantumOnly",
+        }
+        mod = self._make_module(
+            http_options={
+                "url": "https://x",
+                "tls": {"mode": "Required", "verify": True},
+            }
+        )
+        assert "crypto_level" not in warpgate_target.build_target_options(mod)["tls"]
+
     def test_kubernetes_impersonation(self):
         mod = self._make_module(
             kubernetes_options={
@@ -348,6 +400,78 @@ class TestOptionsEqual:
             "impersonation": "AllowAll",
         }
         desired = {"kind": "Kubernetes", "cluster_url": "u"}
+        assert warpgate_target.options_equal(current, desired) is False
+
+    def test_032_ssh_echo_is_idempotent(self):
+        """Warpgate 0.32 echoes crypto_level derived from allow_insecure_algos."""
+        desired = {
+            "kind": "Ssh",
+            "host": "h",
+            "port": 22,
+            "username": "u",
+            "allow_insecure_algos": False,
+        }
+        current = dict(desired, crypto_level="Modern")
+        assert warpgate_target.options_equal(current, desired) is True
+        legacy = dict(desired, allow_insecure_algos=True)
+        assert (
+            warpgate_target.options_equal(
+                dict(legacy, crypto_level="AllowLegacy"), legacy
+            )
+            is True
+        )
+
+    def test_ssh_crypto_level_change_detected(self):
+        desired = {
+            "kind": "Ssh",
+            "host": "h",
+            "allow_insecure_algos": False,
+            "crypto_level": "PostQuantumOnly",
+        }
+        current = {
+            "kind": "Ssh",
+            "host": "h",
+            "allow_insecure_algos": False,
+            "crypto_level": "Modern",
+        }
+        assert warpgate_target.options_equal(current, desired) is False
+
+    def test_ssh_crypto_level_matches_031_server(self):
+        """Before 0.32 the server echoes only allow_insecure_algos."""
+        desired = {
+            "kind": "Ssh",
+            "host": "h",
+            "allow_insecure_algos": False,
+            "crypto_level": "Modern",
+        }
+        current = {"kind": "Ssh", "host": "h", "allow_insecure_algos": False}
+        assert warpgate_target.options_equal(current, desired) is True
+
+    def test_032_default_tls_crypto_level_ignored(self):
+        desired = {
+            "kind": "Http",
+            "url": "u",
+            "tls": {"mode": "Required", "verify": True},
+        }
+        current = dict(
+            desired,
+            tls={"mode": "Required", "verify": True, "crypto_level": "Normal"},
+        )
+        assert warpgate_target.options_equal(current, desired) is True
+
+    def test_tls_crypto_level_change_detected(self):
+        desired = {
+            "kind": "Kubernetes",
+            "tls": {
+                "mode": "Required",
+                "verify": True,
+                "crypto_level": "PostQuantumOnly",
+            },
+        }
+        current = {
+            "kind": "Kubernetes",
+            "tls": {"mode": "Required", "verify": True, "crypto_level": "Normal"},
+        }
         assert warpgate_target.options_equal(current, desired) is False
 
     def test_none_options(self):
@@ -857,6 +981,80 @@ class TestTargetManagedByProvider:
         run = self._run(self._existing(), [], state="absent", id="t1")
         run["delete"].assert_not_called()
         self._assert_refused(run)
+
+
+class TestTarget032Idempotence:
+    """The module against what Warpgate 0.32 returns for unchanged targets."""
+
+    def _run(self, existing, **params):
+        group = TargetGroup(id="g1", name="production")
+        with (
+            patch("warpgate_target.get_targets", return_value=[existing]),
+            patch("warpgate_target.get_target", return_value=existing),
+            patch("warpgate_target.get_target_groups", return_value=[group]),
+            patch("warpgate_target._resolve_role_ids", return_value=[]),
+            patch("warpgate_target.get_target_roles", return_value=[]),
+            patch("warpgate_target.update_target") as mock_update,
+        ):
+            result, mod = _run_module(_base_params(roles=None, **params))
+        return result, mock_update
+
+    def test_ssh_target_is_unchanged(self):
+        existing = Target(
+            id="t1",
+            name="prod-ssh",
+            description="Prod server",
+            group_id="g1",
+            options={
+                "kind": "Ssh",
+                "host": "10.0.0.1",
+                "port": 22,
+                "username": "admin",
+                "allow_insecure_algos": False,
+                "crypto_level": "Modern",
+                "auth": {"kind": "Password", "password": "secret"},
+                "jump_host": None,
+            },
+        )
+        result, mock_update = self._run(existing)
+        mock_update.assert_not_called()
+        assert result["changed"] is False
+
+    def test_postgres_target_is_unchanged(self):
+        existing = Target(
+            id="t1",
+            name="prod-ssh",
+            description="Prod server",
+            group_id="g1",
+            options={
+                "kind": "Postgres",
+                "host": "db",
+                "port": 5432,
+                "username": "app",
+                "tls": {"mode": "Required", "verify": True, "crypto_level": "Normal"},
+                "auth": None,
+                "default_database_name": None,
+                "idle_timeout": None,
+                "protocol_version": None,
+            },
+        )
+        result, mock_update = self._run(
+            existing,
+            ssh_options=None,
+            postgres_options={
+                "host": "db",
+                "port": 5432,
+                "username": "app",
+                "password": None,
+                "iam_role": False,
+                "tls": {"mode": "Required", "verify": True, "crypto_level": None},
+                "default_database_name": None,
+                "idle_timeout": None,
+                "protocol_version": None,
+            },
+        )
+        mock_update.assert_not_called()
+        assert result["changed"] is False
 
 
 class TestTargetModuleDelete:

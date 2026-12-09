@@ -18,6 +18,10 @@ description:
       (singleton resource, Warpgate >= 0.24).
     - Only the options you set are changed; every other parameter keeps its
       current server-side value.
+    - With Warpgate >= 0.32, changing the C(gitops_*) options needs the
+      C(gitops_manage) admin permission, and the other options C(config_edit).
+    - Options marked for a newer Warpgate version are ignored by older servers,
+      so setting them there reports a change on every run.
 
 version_added: "1.2.0"
 
@@ -218,6 +222,47 @@ options:
         description:
             - Exempt administrators from user lockout.
         type: bool
+    lp_preauth_max_connections:
+        description:
+            - Maximum number of connections that have not authenticated yet,
+              across all sources (Warpgate >= 0.32).
+        type: int
+    lp_preauth_max_connections_per_source:
+        description:
+            - Maximum number of connections that have not authenticated yet,
+              per source IP (Warpgate >= 0.32).
+        type: int
+    lp_preauth_timeout_seconds:
+        description:
+            - How long (seconds) a connection may stay unauthenticated (Warpgate >= 0.32).
+        type: int
+    ssh_post_quantum_host_key_enabled:
+        description:
+            - Offer a post-quantum SSH host key to clients (Warpgate >= 0.32).
+        type: bool
+    post_quantum_only_clients:
+        description:
+            - Protocols whose clients must use a post-quantum key exchange
+              (Warpgate >= 0.32). An empty list removes the requirement.
+            - Warpgate refuses to add V(Http) unless the module's own connection
+              uses a post-quantum key exchange, which it then always needs.
+        type: list
+        elements: str
+        choices: ["Http", "Ssh", "MySql", "Postgres", "Kubernetes", "Vnc", "Rdp"]
+    post_quantum_only_services:
+        description:
+            - Services that Warpgate must reach with a post-quantum key exchange
+              (Warpgate >= 0.32). An empty list removes the requirement.
+        type: list
+        elements: str
+        choices: ["Ldap", "Sso", "SecretBackends", "RecordingStorage", "Aws", "Gitops", "Analytics"]
+    post_quantum_only_targets:
+        description:
+            - Protocols whose targets must be reached with a post-quantum key
+              exchange (Warpgate >= 0.32). An empty list removes the requirement.
+        type: list
+        elements: str
+        choices: ["Http", "Ssh", "MySql", "Postgres", "Kubernetes", "Rdp"]
     banner:
         description:
             - Custom banner displayed to clients on connection (Warpgate >= 0.27).
@@ -681,6 +726,12 @@ def _storage_comparable(storage):
 
 MASK = "********"
 
+POST_QUANTUM_LIST_FIELDS = (
+    "post_quantum_only_clients",
+    "post_quantum_only_services",
+    "post_quantum_only_targets",
+)
+
 
 def _git_password_is_inline(password):
     return bool(password) and not password.startswith("secret://")
@@ -813,8 +864,24 @@ def _masked_gitops(update):
     return masked
 
 
+# Warpgate < 0.26 requires allow_own_credential_management and < 0.29 resets
+# an omitted rate_limit_bytes_per_second, so both go with any regular change.
+ALWAYS_SENT_FIELDS = ("allow_own_credential_management", "rate_limit_bytes_per_second")
+
+
 def _parameters_to_update(desired, current):
-    return any(desired.get(field) != current.get(field) for field in PARAMETER_FIELDS)
+    """Only the changed fields: on Warpgate >= 0.32 each needs its own admin
+    permission (config_edit, or gitops_manage for the gitops_* ones)."""
+    changes = {
+        field: desired[field]
+        for field in PARAMETER_FIELDS
+        if field in desired and desired[field] != current.get(field)
+    }
+    if changes:
+        for field in ALWAYS_SENT_FIELDS:
+            if desired.get(field) is not None:
+                changes.setdefault(field, desired[field])
+    return changes
 
 
 def build_desired_parameters(module, current):
@@ -844,6 +911,9 @@ def build_desired_parameters(module, current):
             merged_policy = dict(current.get("default_credential_policy") or {})
             merged_policy.update(value)
             desired[field] = merged_policy
+        elif field in POST_QUANTUM_LIST_FIELDS:
+            if sorted(set(value)) != sorted(set(current.get(field) or [])):
+                desired[field] = sorted(set(value))
         elif field == "recordings_storage":
             value = _drop_none(value)
             validate_recordings_storage(module, value)
@@ -935,6 +1005,36 @@ def main():
         lp_user_auto_unlock=dict(type="bool", required=False),
         lp_user_lockout_duration_seconds=dict(type="int", required=False),
         lp_user_exempt_admins=dict(type="bool", required=False),
+        lp_preauth_max_connections=dict(type="int", required=False),
+        lp_preauth_max_connections_per_source=dict(type="int", required=False),
+        lp_preauth_timeout_seconds=dict(type="int", required=False),
+        ssh_post_quantum_host_key_enabled=dict(type="bool", required=False),
+        post_quantum_only_clients=dict(
+            type="list",
+            elements="str",
+            required=False,
+            choices=["Http", "Ssh", "MySql", "Postgres", "Kubernetes", "Vnc", "Rdp"],
+        ),
+        post_quantum_only_services=dict(
+            type="list",
+            elements="str",
+            required=False,
+            choices=[
+                "Ldap",
+                "Sso",
+                "SecretBackends",
+                "RecordingStorage",
+                "Aws",
+                "Gitops",
+                "Analytics",
+            ],
+        ),
+        post_quantum_only_targets=dict(
+            type="list",
+            elements="str",
+            required=False,
+            choices=["Http", "Ssh", "MySql", "Postgres", "Kubernetes", "Rdp"],
+        ),
         banner=dict(type="str", required=False),
         logo=dict(type="str", required=False),
         web_clients_enabled=dict(type="bool", required=False),
@@ -1060,8 +1160,9 @@ def main():
                 "after": shown,
             }
             if not module.check_mode:
-                if _parameters_to_update(desired, current) or gitops:
-                    update_parameters(client, desired, gitops)
+                changes = _parameters_to_update(desired, current)
+                if changes or gitops:
+                    update_parameters(client, changes, gitops)
                 if "logo" in desired:
                     set_logo(client, desired["logo"])
                 elif current.get("logo_etag") and desired.get("logo_etag") is None:
