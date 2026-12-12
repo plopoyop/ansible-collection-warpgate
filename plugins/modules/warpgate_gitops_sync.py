@@ -24,6 +24,8 @@ description:
       a dry run and reports whether a sync would change anything.
     - Fails when the sync fails, including when the mass-deletion guard
       refuses to prune most managed resources (see O(force_prune)).
+    - Since Warpgate 0.32 the API user needs the C(gitops_manage) admin
+      permission (C(config_edit) before).
 
 version_added: "3.1.0"
 

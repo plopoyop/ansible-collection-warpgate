@@ -34,6 +34,15 @@ PERMISSION_FIELDS = (
     "ticket_requests_manage",
 )
 
+# Warpgate >= 0.32. Omitted on update, the server keeps them (its migration
+# grants them to roles with config_edit), so they are only sent when set.
+OPTIONAL_PERMISSION_FIELDS = (
+    "gitops_manage",
+    "ssh_keys_create",
+    "ssh_keys_edit",
+    "ssh_keys_delete",
+)
+
 
 class AdminRole:
     """Represents a Warpgate admin role with its full permission set."""
@@ -51,12 +60,19 @@ class AdminRole:
         self.permissions = {f: False for f in PERMISSION_FIELDS}
         if permissions:
             self.permissions.update(
-                {k: bool(v) for k, v in permissions.items() if k in PERMISSION_FIELDS}
+                {
+                    k: bool(v)
+                    for k, v in permissions.items()
+                    if k in PERMISSION_FIELDS or k in OPTIONAL_PERMISSION_FIELDS
+                }
             )
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "AdminRole":
         perms = {f: bool(data.get(f, False)) for f in PERMISSION_FIELDS}
+        perms.update(
+            {f: bool(data[f]) for f in OPTIONAL_PERMISSION_FIELDS if f in data}
+        )
         return cls(
             id=data.get("id", ""),
             name=data.get("name", ""),
@@ -79,6 +95,9 @@ class AdminRole:
             body["description"] = self.description
         for f in PERMISSION_FIELDS:
             body[f] = bool(self.permissions.get(f, False))
+        for f in OPTIONAL_PERMISSION_FIELDS:
+            if f in self.permissions:
+                body[f] = self.permissions[f]
         return body
 
 
