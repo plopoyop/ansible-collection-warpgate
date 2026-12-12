@@ -2,7 +2,7 @@
 # Secret backends are created first so that targets referencing
 # secret://<backend>/... (and the default credential policy) can resolve them.
 - name: Handle Warpgate secret backends
-  warpgate_secret_backend:
+  plopoyop.warpgate.warpgate_secret_backend:
     host: "{{ warpgate_api_host }}"
     token: "{{ warpgate_api_token if (warpgate_api_token is defined and warpgate_api_token | length > 0) else omit }}"
     api_username: "{{ warpgate_admin_username | default(omit) }}"
@@ -39,7 +39,7 @@
   no_log: true
 
 - name: Handle Warpgate global parameters
-  warpgate_parameters:
+  plopoyop.warpgate.warpgate_parameters:
     host: "{{ warpgate_api_host }}"
     token: "{{ warpgate_api_token if (warpgate_api_token is defined and warpgate_api_token | length > 0) else omit }}"
     api_username: "{{ warpgate_admin_username | default(omit) }}"
@@ -101,7 +101,7 @@
   when: warpgate_parameters | length > 0
 
 - name: Handle Warpgate roles
-  warpgate_role:
+  plopoyop.warpgate.warpgate_role:
     host: "{{ warpgate_api_host }}"
     token: "{{ warpgate_api_token if (warpgate_api_token is defined and warpgate_api_token | length > 0) else omit }}"
     api_username: "{{ warpgate_admin_username | default(omit) }}"
@@ -116,7 +116,7 @@
     loop_var: "warpgate_current_role"
 
 - name: Handle Warpgate admin roles
-  warpgate_admin_role:
+  plopoyop.warpgate.warpgate_admin_role:
     host: "{{ warpgate_api_host }}"
     token: "{{ warpgate_api_token if (warpgate_api_token is defined and warpgate_api_token | length > 0) else omit }}"
     api_username: "{{ warpgate_admin_username | default(omit) }}"
@@ -131,7 +131,7 @@
     loop_var: "warpgate_current_admin_role"
 
 - name: Handle Warpgate users
-  warpgate_user:
+  plopoyop.warpgate.warpgate_user:
     host: "{{ warpgate_api_host }}"
     token: "{{ warpgate_api_token if (warpgate_api_token is defined and warpgate_api_token | length > 0) else omit }}"
     api_username: "{{ warpgate_admin_username | default(omit) }}"
@@ -161,7 +161,7 @@
   no_log: true
 
 - name: Handle Warpgate target groups
-  warpgate_group:
+  plopoyop.warpgate.warpgate_group:
     host: "{{ warpgate_api_host }}"
     token: "{{ warpgate_api_token if (warpgate_api_token is defined and warpgate_api_token | length > 0) else omit }}"
     api_username: "{{ warpgate_admin_username | default(omit) }}"
@@ -176,7 +176,7 @@
     loop_var: "warpgate_current_target_group"
 
 - name: Handle Warpgate targets
-  warpgate_target:
+  plopoyop.warpgate.warpgate_target:
     host: "{{ warpgate_api_host }}"
     token: "{{ warpgate_api_token if (warpgate_api_token is defined and warpgate_api_token | length > 0) else omit }}"
     api_username: "{{ warpgate_admin_username | default(omit) }}"
