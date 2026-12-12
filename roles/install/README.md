@@ -1087,7 +1087,7 @@ warpgate version to install
 #### Default value
 
 ```YAML
-warpgate_version: 0.31.1
+warpgate_version: 0.32.0
 ```
 
 ### warpgate_vnc_certificate

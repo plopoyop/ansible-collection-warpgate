@@ -93,9 +93,22 @@ options:
                 type: str
                 required: true
             allow_insecure_algos:
-                description: Allow insecure SSH algorithms
+                description:
+                    - Allow insecure SSH algorithms.
+                    - Deprecated by Warpgate 0.32 in favour of O(ssh_options.crypto_level),
+                      which takes precedence when set.
                 type: bool
                 default: false
+            crypto_level:
+                description:
+                    - Algorithms allowed on the upstream SSH connection (Warpgate >= 0.32).
+                    - V(AllowLegacy) also allows insecure algorithms, V(Modern) only
+                      current ones, V(PostQuantumOnly) requires a post-quantum key
+                      exchange.
+                    - When omitted, V(AllowLegacy) if O(ssh_options.allow_insecure_algos)
+                      is set, V(Modern) otherwise.
+                type: str
+                choices: ["AllowLegacy", "Modern", "PostQuantumOnly"]
             password_auth:
                 description: Password authentication
                 type: dict
@@ -148,6 +161,15 @@ options:
                         description: Verify TLS certificates
                         type: bool
                         required: true
+                    crypto_level:
+                        description:
+                            - Key exchange policy for the upstream TLS connection
+                              (Warpgate >= 0.32).
+                            - V(PostQuantumOnly) refuses a connection without a
+                              post-quantum key exchange. When omitted, the
+                              target uses V(Normal).
+                        type: str
+                        choices: ["Normal", "PostQuantumOnly"]
             headers:
                 description:
                     - Custom HTTP headers.
@@ -201,6 +223,15 @@ options:
                         description: Verify TLS certificates
                         type: bool
                         required: true
+                    crypto_level:
+                        description:
+                            - Key exchange policy for the upstream TLS connection
+                              (Warpgate >= 0.32).
+                            - V(PostQuantumOnly) refuses a connection without a
+                              post-quantum key exchange. When omitted, the
+                              target uses V(Normal).
+                        type: str
+                        choices: ["Normal", "PostQuantumOnly"]
             default_database_name:
                 description: Default database name to connect to on the upstream.
                 type: str
@@ -247,6 +278,15 @@ options:
                         description: Verify TLS certificates
                         type: bool
                         required: true
+                    crypto_level:
+                        description:
+                            - Key exchange policy for the upstream TLS connection
+                              (Warpgate >= 0.32).
+                            - V(PostQuantumOnly) refuses a connection without a
+                              post-quantum key exchange. When omitted, the
+                              target uses V(Normal).
+                        type: str
+                        choices: ["Normal", "PostQuantumOnly"]
             default_database_name:
                 description: Default database name to connect to on the upstream.
                 type: str
@@ -284,6 +324,15 @@ options:
                         description: Verify upstream TLS certificates
                         type: bool
                         required: true
+                    crypto_level:
+                        description:
+                            - Key exchange policy for the upstream TLS connection
+                              (Warpgate >= 0.32).
+                            - V(PostQuantumOnly) refuses a connection without a
+                              post-quantum key exchange. When omitted, the
+                              target uses V(Normal).
+                        type: str
+                        choices: ["Normal", "PostQuantumOnly"]
             token_auth:
                 description: >-
                     Token-based authentication to the upstream K8s cluster
@@ -558,6 +607,11 @@ def build_target_options(module):
             "username": ssh_options["username"],
             "allow_insecure_algos": ssh_options.get("allow_insecure_algos", False),
         }
+        if ssh_options.get("crypto_level"):
+            options["crypto_level"] = ssh_options["crypto_level"]
+            options["allow_insecure_algos"] = (
+                ssh_options["crypto_level"] == "AllowLegacy"
+            )
 
         if bool(ssh_options.get("iam_role")) and (
             ssh_options.get("password_auth")
@@ -594,10 +648,7 @@ def build_target_options(module):
         options = {
             "kind": "Http",
             "url": http_options["url"],
-            "tls": {
-                "mode": http_options["tls"]["mode"],
-                "verify": http_options["tls"]["verify"],
-            },
+            "tls": _build_tls(http_options["tls"]),
         }
 
         # Always sent: Warpgate rejects an Http target without a headers map
@@ -614,10 +665,7 @@ def build_target_options(module):
             "host": mysql_options["host"],
             "port": mysql_options["port"],
             "username": mysql_options["username"],
-            "tls": {
-                "mode": mysql_options["tls"]["mode"],
-                "verify": mysql_options["tls"]["verify"],
-            },
+            "tls": _build_tls(mysql_options["tls"]),
         }
 
         db_auth = _build_database_auth(module, mysql_options, "mysql_options")
@@ -634,10 +682,7 @@ def build_target_options(module):
             "host": postgres_options["host"],
             "port": postgres_options["port"],
             "username": postgres_options["username"],
-            "tls": {
-                "mode": postgres_options["tls"]["mode"],
-                "verify": postgres_options["tls"]["verify"],
-            },
+            "tls": _build_tls(postgres_options["tls"]),
         }
 
         db_auth = _build_database_auth(module, postgres_options, "postgres_options")
@@ -661,10 +706,7 @@ def build_target_options(module):
         options = {
             "kind": "Kubernetes",
             "cluster_url": kubernetes_options["cluster_url"],
-            "tls": {
-                "mode": kubernetes_options["tls"]["mode"],
-                "verify": kubernetes_options["tls"]["verify"],
-            },
+            "tls": _build_tls(kubernetes_options["tls"]),
         }
 
         if bool(kubernetes_options.get("iam_role")) and (
@@ -703,6 +745,21 @@ def build_target_options(module):
     return None
 
 
+def _build_tls(tls):
+    built = {"mode": tls["mode"], "verify": tls["verify"]}
+    if tls.get("crypto_level"):
+        built["crypto_level"] = tls["crypto_level"]
+    return built
+
+
+def _ssh_crypto_level(options):
+    """Warpgate >= 0.32 derives the SSH crypto level from the deprecated
+    ``allow_insecure_algos`` when unset, and echoes both."""
+    if options.get("crypto_level"):
+        return options["crypto_level"]
+    return "AllowLegacy" if options.get("allow_insecure_algos") else "Modern"
+
+
 def options_equal(opts1, opts2):
     """Compares two option dictionaries ignoring certain fields.
 
@@ -711,7 +768,9 @@ def options_equal(opts1, opts2):
     :func:`build_target_options` only emits them when truthy. To keep the
     comparison idempotent we drop any key whose value is ``None``/empty
     container before comparing. Warpgate >= 0.31 also echoes the default
-    Kubernetes ``impersonation: Off``, which is dropped the same way.
+    Kubernetes ``impersonation: Off``, which is dropped the same way, and
+    Warpgate >= 0.32 the default TLS ``crypto_level: Normal`` and the SSH
+    crypto level, compared through its effective value.
     """
 
     def normalize(value):
@@ -721,6 +780,8 @@ def options_equal(opts1, opts2):
                 if k in {"id", "allow_roles"}:
                     continue
                 if k == "impersonation" and v == "Off":
+                    continue
+                if k == "crypto_level" and v == "Normal":
                     continue
                 norm_v = normalize(v)
                 if norm_v in (None, {}, []):
@@ -733,7 +794,14 @@ def options_equal(opts1, opts2):
             return [normalize(v) for v in value]
         return value
 
-    return normalize(opts1 or {}) == normalize(opts2 or {})
+    def effective(options):
+        options = dict(options or {})
+        if options.get("kind") == "Ssh":
+            options["crypto_level"] = _ssh_crypto_level(options)
+            options.pop("allow_insecure_algos", None)
+        return normalize(options)
+
+    return effective(opts1) == effective(opts2)
 
 
 _UUID_RE = re.compile(
@@ -887,6 +955,7 @@ def manage_target_roles(
 _TLS_OPTIONS = dict(
     mode=dict(type="str", required=True, choices=["Disabled", "Preferred", "Required"]),
     verify=dict(type="bool", required=True),
+    crypto_level=dict(type="str", choices=["Normal", "PostQuantumOnly"]),
 )
 
 
@@ -922,6 +991,9 @@ def main():
                 port=dict(type="int", required=True),
                 username=dict(type="str", required=True),
                 allow_insecure_algos=dict(type="bool", default=False),
+                crypto_level=dict(
+                    type="str", choices=["AllowLegacy", "Modern", "PostQuantumOnly"]
+                ),
                 password_auth=dict(
                     type="dict",
                     no_log=False,

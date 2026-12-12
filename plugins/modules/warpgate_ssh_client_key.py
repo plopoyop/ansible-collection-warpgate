@@ -22,6 +22,9 @@ description:
     - Keys are identified by their O(label); the private key is never returned
       by the API, so re-importing an existing label is skipped (idempotent) and
       rotating the key material requires removing and re-adding it.
+    - Since Warpgate 0.32 the API user needs the C(ssh_keys_create),
+      C(ssh_keys_edit) or C(ssh_keys_delete) admin permission (C(config_edit)
+      before).
     - With Warpgate >= 0.31, a key managed by a provider (GitOps) is
       read-only through the admin API; the module fails instead of changing
       or deleting it.

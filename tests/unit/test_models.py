@@ -2,7 +2,11 @@
 
 from unittest.mock import MagicMock
 
-from warpgate_client.admin_role import PERMISSION_FIELDS, AdminRole
+from warpgate_client.admin_role import (
+    OPTIONAL_PERMISSION_FIELDS,
+    PERMISSION_FIELDS,
+    AdminRole,
+)
 from warpgate_client.credential import (
     CertificateCredential,
     IssuedCertificateCredential,
@@ -431,6 +435,23 @@ class TestAdminRole:
         role = AdminRole.from_dict({"id": "a1", "name": "auditor"})
         role.to_dict()["permissions"]["config_edit"] = True
         assert role.permissions["config_edit"] is False
+
+    def test_032_permissions_are_read_when_returned(self):
+        role = AdminRole.from_dict(
+            {"id": "a1", "name": "ops", "config_edit": True, "gitops_manage": True}
+        )
+        assert role.permissions["gitops_manage"] is True
+        assert "ssh_keys_edit" not in role.permissions
+
+    def test_request_body_omits_unset_032_permissions(self):
+        body = AdminRole(
+            name="ops", permissions={"config_edit": True}
+        ).to_request_body()
+        assert not set(OPTIONAL_PERMISSION_FIELDS) & set(body)
+        body = AdminRole(
+            name="ops", permissions={"gitops_manage": False}
+        ).to_request_body()
+        assert body["gitops_manage"] is False
 
     def test_permission_fields_include_approve_sessions(self):
         # Required boolean added to AdminRoleDataRequest in Warpgate 0.29.

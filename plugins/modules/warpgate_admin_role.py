@@ -62,7 +62,8 @@ options:
         default: ""
     permissions:
         description:
-            - Boolean flags for each admin permission. Omitted flags default to C(false).
+            - Boolean flags for each admin permission. Omitted flags default to C(false),
+              except the Warpgate 0.32 ones, which keep their current value.
         type: dict
         required: false
         default: {}
@@ -86,6 +87,31 @@ options:
             config_edit: {description: Edit server configuration., type: bool, default: false}
             admin_roles_manage: {description: Manage admin roles themselves., type: bool, default: false}
             ticket_requests_manage: {description: Manage ticket requests., type: bool, default: false}
+            gitops_manage:
+                description:
+                    - Run GitOps syncs, dry runs, exports and releases, read sync plans
+                      and change the C(gitops_*) parameters (Warpgate >= 0.32).
+                    - Older Warpgate versions ignore the 0.32 permissions, so setting one
+                      to true there reports a change on every run.
+                    - When omitted, the current value is kept, and a new role starts
+                      without it. Upgrading to 0.32 grants it to the roles that have
+                      O(permissions.config_edit).
+                type: bool
+            ssh_keys_create:
+                description:
+                    - Create SSH client keys (Warpgate >= 0.32).
+                    - When omitted, the current value is kept, see O(permissions.gitops_manage).
+                type: bool
+            ssh_keys_edit:
+                description:
+                    - Edit SSH client keys (Warpgate >= 0.32).
+                    - When omitted, the current value is kept, see O(permissions.gitops_manage).
+                type: bool
+            ssh_keys_delete:
+                description:
+                    - Delete SSH client keys (Warpgate >= 0.32).
+                    - When omitted, the current value is kept, see O(permissions.gitops_manage).
+                type: bool
     state:
         description:
             - Desired state of the admin role.
@@ -153,6 +179,7 @@ from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client 
     WarpgateClientError,
 )
 from ansible_collections.plopoyop.warpgate.plugins.module_utils.warpgate_client.admin_role import (
+    OPTIONAL_PERMISSION_FIELDS,
     PERMISSION_FIELDS,
     create_admin_role,
     delete_admin_role,
@@ -166,14 +193,16 @@ def _permissions_from_params(perm_params):
     """Normalize the ``permissions`` sub-dict into a full map of booleans."""
     perms = {f: False for f in PERMISSION_FIELDS}
     if perm_params:
-        for f in PERMISSION_FIELDS:
+        for f in PERMISSION_FIELDS + OPTIONAL_PERMISSION_FIELDS:
             if perm_params.get(f) is not None:
                 perms[f] = bool(perm_params[f])
     return perms
 
 
 def _permissions_suboptions():
-    return {f: dict(type="bool", default=False) for f in PERMISSION_FIELDS}
+    suboptions = {f: dict(type="bool", default=False) for f in PERMISSION_FIELDS}
+    suboptions.update({f: dict(type="bool") for f in OPTIONAL_PERMISSION_FIELDS})
+    return suboptions
 
 
 def main():
@@ -295,7 +324,10 @@ def main():
             needs_update = (
                 existing.name != name
                 or (existing.description or "") != (description or "")
-                or existing.permissions != permissions
+                or any(
+                    existing.permissions.get(f, False) != v
+                    for f, v in permissions.items()
+                )
             )
             if needs_update:
                 if not module.check_mode:
@@ -316,7 +348,7 @@ def main():
                     "after": {
                         "name": name,
                         "description": description,
-                        "permissions": permissions,
+                        "permissions": dict(existing.permissions, **permissions),
                     },
                 }
             else:

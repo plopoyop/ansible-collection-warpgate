@@ -259,8 +259,13 @@ class TestParametersModule:
         sent = mock_update.call_args[0][1]
         assert sent["show_session_menu"] is False
         assert sent["record_scp"] is True
-        # unspecified values are preserved from the server
-        assert sent["allow_own_credential_management"] is True
+        # unspecified values are not sent: the server keeps them, and each
+        # field needs its own admin permission on Warpgate >= 0.32
+        assert sent == {
+            "show_session_menu": False,
+            "record_scp": True,
+            "allow_own_credential_management": True,
+        }
         assert result["changed"] is True
         assert result["diff"]["before"]["show_session_menu"] is True
         assert result["diff"]["after"]["show_session_menu"] is False
@@ -658,8 +663,8 @@ class TestParametersModule:
             result, mod = _run_module(params)
         sent = mock_update.call_args[0][1]
         assert sent["recordings_enable"] is True
-        # unmanaged storage is round-tripped unchanged from the server
-        assert sent["recordings_storage"] == CURRENT["recordings_storage"]
+        # unmanaged storage is left to the server
+        assert "recordings_storage" not in sent
         assert result["changed"] is True
 
 
@@ -1114,3 +1119,95 @@ class TestGitopsArgumentSpec:
         )
         assert not ok.error_messages
         assert "ghp_DISTINCT_TOKEN_123" in ok._no_log_values
+
+
+class TestPostQuantumParameters:
+    def _run(self, current, **params):
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=current),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+        ):
+            result, mod = _run_module(_base_params(**params))
+        sent = mock_update.call_args[0][1] if mock_update.called else None
+        return result, sent
+
+    def _current(self, **overrides):
+        current = dict(CURRENT)
+        current.update(
+            post_quantum_only_clients=["Ssh", "Http"],
+            post_quantum_only_services=[],
+            post_quantum_only_targets=[],
+            ssh_post_quantum_host_key_enabled=False,
+            lp_preauth_max_connections=1000,
+            lp_preauth_max_connections_per_source=20,
+            lp_preauth_timeout_seconds=30,
+        )
+        current.update(overrides)
+        return current
+
+    def test_same_list_in_another_order_is_idempotent(self):
+        result, sent = self._run(
+            self._current(), post_quantum_only_clients=["Http", "Ssh", "Ssh"]
+        )
+        assert sent is None
+        assert result["changed"] is False
+
+    def test_list_change_is_sent_deduplicated(self):
+        result, sent = self._run(
+            self._current(), post_quantum_only_targets=["Ssh", "Http", "Ssh"]
+        )
+        assert sent["post_quantum_only_targets"] == ["Http", "Ssh"]
+        assert result["changed"] is True
+
+    def test_empty_list_clears_requirement(self):
+        result, sent = self._run(self._current(), post_quantum_only_clients=[])
+        assert sent["post_quantum_only_clients"] == []
+
+    def test_scalar_032_parameters(self):
+        result, sent = self._run(
+            self._current(),
+            ssh_post_quantum_host_key_enabled=True,
+            lp_preauth_timeout_seconds=10,
+        )
+        assert sent == {
+            "ssh_post_quantum_host_key_enabled": True,
+            "lp_preauth_timeout_seconds": 10,
+            "allow_own_credential_management": True,
+        }
+
+    def test_rate_limit_sent_with_any_regular_change(self):
+        """Warpgate < 0.29 resets an omitted rate limit."""
+        result, sent = self._run(
+            self._current(rate_limit_bytes_per_second=2048), record_scp=True
+        )
+        assert sent["rate_limit_bytes_per_second"] == 2048
+
+    def test_gitops_only_change_sends_no_regular_field(self):
+        """Warpgate 0.32 needs config_edit for regular fields: a GitOps-only
+        change must not send them."""
+        current = dict(
+            self._current(),
+            gitops_source=None,
+            gitops_prune=False,
+            gitops_sync_on_startup=True,
+            gitops_sync_interval_seconds=None,
+            gitops_webhook_secret_set=False,
+            gitops_git_password_set=False,
+        )
+        with (
+            patch("warpgate_parameters.get_parameters", return_value=current),
+            patch("warpgate_parameters.update_parameters") as mock_update,
+        ):
+            _run_module(_base_params(gitops_prune=True))
+        assert mock_update.call_args[0][1] == {}
+        assert mock_update.call_args[0][2] == {"gitops_prune": True}
+
+    def test_user_rate_limit_change_is_kept(self):
+        result, sent = self._run(
+            self._current(rate_limit_bytes_per_second=2048),
+            rate_limit_bytes_per_second=4096,
+        )
+        assert sent == {
+            "rate_limit_bytes_per_second": 4096,
+            "allow_own_credential_management": True,
+        }

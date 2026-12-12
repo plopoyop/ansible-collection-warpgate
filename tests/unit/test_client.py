@@ -256,6 +256,9 @@ class _Handler(BaseHTTPRequestHandler):
     seen = []
 
     def do_POST(self):
+        # Drain the request body: closing the socket with unread data makes
+        # the kernel send an RST, which can abort the client's response read.
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
         self.do_GET()
 
     def do_GET(self):
