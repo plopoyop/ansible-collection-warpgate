@@ -11,6 +11,7 @@
 **Merged pull requests:**
 
 - feat\(deps\)!: Update devbox packages \(major\) [\#207](https://github.com/plopoyop/ansible-collection-warpgate/pull/207) ([plopoyop](https://github.com/plopoyop))
+- feat\(deps\): update devbox packages [\#204](https://github.com/plopoyop/ansible-collection-warpgate/pull/204) ([plopoyop](https://github.com/plopoyop))
 
 ## [3.1.0](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.0) (2026-12-04)
 
