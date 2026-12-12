@@ -1,14 +1,14 @@
 {
   "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.17.0/.schema/devbox.schema.json",
   "packages": [
-    "ansible-doctor@8.4.4",
+    "ansible-doctor@8.4.5",
     "ansible-lint@26.11.0",
     "git@2.56.1",
     "go-task@3.53.1",
     "podman@6.2.1",
-    "prek@0.5.11",
+    "prek@0.6.0",
     "python314Packages.ansible@15.0.0",
-    "python314Packages.molecule@26.8.0",
+    "python314Packages.molecule@26.12.0",
     "python314Packages.molecule-plugins@25.8.12",
     "python314Packages.pytest@9.1.1",
     "python314Packages.pytest-ansible@26.6.0",
