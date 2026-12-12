@@ -8,6 +8,7 @@
 
 - fix\(deps\): update pre-commit hook astral-sh/ruff-pre-commit \(v0.17.6 → v0.17.7\) [\#206](https://github.com/plopoyop/ansible-collection-warpgate/pull/206) ([plopoyop](https://github.com/plopoyop))
 - fix\(ci\): update renovatebot/github-action action \(v48.0.1 → v48.0.2\) [\#205](https://github.com/plopoyop/ansible-collection-warpgate/pull/205) ([plopoyop](https://github.com/plopoyop))
+- feat\(deps\): update warp-tech/warpgate \(v0.31.1 → v0.32.0\) [\#202](https://github.com/plopoyop/ansible-collection-warpgate/pull/202) ([plopoyop](https://github.com/plopoyop))
 
 **Merged pull requests:**
 
