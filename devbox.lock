@@ -51,53 +51,53 @@
         }
       }
     },
-    "ansible-lint@26.11.0": {
-      "last_modified": "2026-12-08T14:15:20Z",
-      "resolved": "github:NixOS/nixpkgs/9215894a320ddc5c43b6bae70a5aee66b7fe061a#ansible-lint",
+    "ansible-lint@26.11.1": {
+      "last_modified": "2026-12-10T05:00:50Z",
+      "resolved": "github:NixOS/nixpkgs/aa994752b26810444f71141fd14eb427c0748824#ansible-lint",
       "source": "devbox-search",
-      "version": "26.11.0",
+      "version": "26.11.1",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/gxqq2bmp0g424ladknmm1w2yiha7clqx-ansible-lint-26.11.0",
+              "path": "/nix/store/prrx3mdckg5ygdr917f21h8zid5ck8gh-ansible-lint-26.11.1",
               "default": true
             },
             {
               "name": "dist",
-              "path": "/nix/store/kfwncwb8dvrsn0gza7mnjz0w9n0kfaqc-ansible-lint-26.11.0-dist"
+              "path": "/nix/store/cy5fddda42k75lvfk00r2yk14lkqdp3r-ansible-lint-26.11.1-dist"
             }
           ],
-          "store_path": "/nix/store/gxqq2bmp0g424ladknmm1w2yiha7clqx-ansible-lint-26.11.0"
+          "store_path": "/nix/store/prrx3mdckg5ygdr917f21h8zid5ck8gh-ansible-lint-26.11.1"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/bv9fkcj19sv2752x880dx6zx61a9r8z7-ansible-lint-26.11.0",
+              "path": "/nix/store/ck79vdc981a9v9vgscw4867gv5qs9kvy-ansible-lint-26.11.1",
               "default": true
             },
             {
               "name": "dist",
-              "path": "/nix/store/vjfw70aspdf5zlq3hb7ki5hmwbb9xl42-ansible-lint-26.11.0-dist"
+              "path": "/nix/store/72g1nnqwy6wn9ysda1xm32l5p5h3pdbr-ansible-lint-26.11.1-dist"
             }
           ],
-          "store_path": "/nix/store/bv9fkcj19sv2752x880dx6zx61a9r8z7-ansible-lint-26.11.0"
+          "store_path": "/nix/store/ck79vdc981a9v9vgscw4867gv5qs9kvy-ansible-lint-26.11.1"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/zyjmcaznmvv3msn5a3slgar9j8yh4cv7-ansible-lint-26.11.0",
+              "path": "/nix/store/klryh80yq9z9vd302mgl1i39sg0cpaha-ansible-lint-26.11.1",
               "default": true
             },
             {
               "name": "dist",
-              "path": "/nix/store/d88cvdx2cwinw5lc2msi1n2liz7cz4hy-ansible-lint-26.11.0-dist"
+              "path": "/nix/store/j2nybjws5731fvcfmrxznqy3z2fya3h5-ansible-lint-26.11.1-dist"
             }
           ],
-          "store_path": "/nix/store/zyjmcaznmvv3msn5a3slgar9j8yh4cv7-ansible-lint-26.11.0"
+          "store_path": "/nix/store/klryh80yq9z9vd302mgl1i39sg0cpaha-ansible-lint-26.11.1"
         }
       }
     },
