@@ -1,6 +1,6 @@
 # Changelog
 
-## [3.1.1](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.1) (2026-12-12)
+## [3.1.1](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.1) (2026-12-13)
 
 [Full Changelog](https://github.com/plopoyop/ansible-collection-warpgate/compare/3.1.0...3.1.1)
 
@@ -12,6 +12,7 @@
 
 **Merged pull requests:**
 
+- fix\(deps\): update ansible-lint \(26.11.0 → 26.11.1\) [\#208](https://github.com/plopoyop/ansible-collection-warpgate/pull/208) ([plopoyop](https://github.com/plopoyop))
 - feat\(deps\)!: Update devbox packages \(major\) [\#207](https://github.com/plopoyop/ansible-collection-warpgate/pull/207) ([plopoyop](https://github.com/plopoyop))
 - feat\(deps\): update devbox packages [\#204](https://github.com/plopoyop/ansible-collection-warpgate/pull/204) ([plopoyop](https://github.com/plopoyop))
 
