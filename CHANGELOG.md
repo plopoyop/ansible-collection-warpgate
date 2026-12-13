@@ -12,6 +12,7 @@
 
 **Merged pull requests:**
 
+- feat\(deps\): update python314packages.ansible \(15.0.0 → 15.1.0\) [\#209](https://github.com/plopoyop/ansible-collection-warpgate/pull/209) ([plopoyop](https://github.com/plopoyop))
 - fix\(deps\): update ansible-lint \(26.11.0 → 26.11.1\) [\#208](https://github.com/plopoyop/ansible-collection-warpgate/pull/208) ([plopoyop](https://github.com/plopoyop))
 - feat\(deps\)!: Update devbox packages \(major\) [\#207](https://github.com/plopoyop/ansible-collection-warpgate/pull/207) ([plopoyop](https://github.com/plopoyop))
 - feat\(deps\): update devbox packages [\#204](https://github.com/plopoyop/ansible-collection-warpgate/pull/204) ([plopoyop](https://github.com/plopoyop))
