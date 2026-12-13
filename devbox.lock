@@ -292,53 +292,53 @@
         }
       }
     },
-    "python314Packages.ansible@15.0.0": {
-      "last_modified": "2026-12-08T14:15:20Z",
-      "resolved": "github:NixOS/nixpkgs/9215894a320ddc5c43b6bae70a5aee66b7fe061a#python314Packages.ansible",
+    "python314Packages.ansible@15.1.0": {
+      "last_modified": "2026-12-11T21:24:11Z",
+      "resolved": "github:NixOS/nixpkgs/5845f98838c97f955775009bea141c8e442b692c#python314Packages.ansible",
       "source": "devbox-search",
-      "version": "15.0.0",
+      "version": "15.1.0",
       "systems": {
         "aarch64-darwin": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/hjcjc3sj33slw9330dfhdh7a32pn364q-python3.14-ansible-15.0.0",
+              "path": "/nix/store/c72qx2rh9hd6qhvc8yc2lwqnjsrx8cqk-python3.14-ansible-15.1.0",
               "default": true
             },
             {
               "name": "dist",
-              "path": "/nix/store/33jza8an4dja7ab2q6kpml3qg4npmj23-python3.14-ansible-15.0.0-dist"
+              "path": "/nix/store/7d1pkhv61h0a2ddgj80wb7b8mhnsji4x-python3.14-ansible-15.1.0-dist"
             }
           ],
-          "store_path": "/nix/store/hjcjc3sj33slw9330dfhdh7a32pn364q-python3.14-ansible-15.0.0"
+          "store_path": "/nix/store/c72qx2rh9hd6qhvc8yc2lwqnjsrx8cqk-python3.14-ansible-15.1.0"
         },
         "aarch64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/vz1chczx1krjqcjylnzwijixyn6iqcrf-python3.14-ansible-15.0.0",
+              "path": "/nix/store/03mzbk5ci1xbvs42wvmg7i367vr6v3hc-python3.14-ansible-15.1.0",
               "default": true
             },
             {
               "name": "dist",
-              "path": "/nix/store/zr18c48q81sjh73xplfrzh83hki493n1-python3.14-ansible-15.0.0-dist"
+              "path": "/nix/store/npvp17xm8b21nsjjq66m40dnwnc8qinn-python3.14-ansible-15.1.0-dist"
             }
           ],
-          "store_path": "/nix/store/vz1chczx1krjqcjylnzwijixyn6iqcrf-python3.14-ansible-15.0.0"
+          "store_path": "/nix/store/03mzbk5ci1xbvs42wvmg7i367vr6v3hc-python3.14-ansible-15.1.0"
         },
         "x86_64-linux": {
           "outputs": [
             {
               "name": "out",
-              "path": "/nix/store/5jbx7cmkamxhq3f9zll99a64id6wkqp6-python3.14-ansible-15.0.0",
+              "path": "/nix/store/rwyzx9qyj081j059lxj3wssb1xwl1y23-python3.14-ansible-15.1.0",
               "default": true
             },
             {
               "name": "dist",
-              "path": "/nix/store/ncvsv32x1m334qskwdvkabag82wk1avx-python3.14-ansible-15.0.0-dist"
+              "path": "/nix/store/ds4wdg3flyf10k7l10vl73yd0d1y2g1l-python3.14-ansible-15.1.0-dist"
             }
           ],
-          "store_path": "/nix/store/5jbx7cmkamxhq3f9zll99a64id6wkqp6-python3.14-ansible-15.0.0"
+          "store_path": "/nix/store/rwyzx9qyj081j059lxj3wssb1xwl1y23-python3.14-ansible-15.1.0"
         }
       }
     },
