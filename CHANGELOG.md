@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.1.2](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.2) (2026-12-16)
+
+[Full Changelog](https://github.com/plopoyop/ansible-collection-warpgate/compare/3.1.1...3.1.2)
+
+## ⚙️ Dependencies
+
+- fix\(ci\): update softprops/action-gh-release action \(v3.0.5 → v3.0.6\) [\#210](https://github.com/plopoyop/ansible-collection-warpgate/pull/210) ([plopoyop](https://github.com/plopoyop))
+
 ## [3.1.1](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.1) (2026-12-13)
 
 [Full Changelog](https://github.com/plopoyop/ansible-collection-warpgate/compare/3.1.0...3.1.1)
