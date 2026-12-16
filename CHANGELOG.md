@@ -8,6 +8,10 @@
 
 - fix\(ci\): update softprops/action-gh-release action \(v3.0.5 → v3.0.6\) [\#210](https://github.com/plopoyop/ansible-collection-warpgate/pull/210) ([plopoyop](https://github.com/plopoyop))
 
+**Merged pull requests:**
+
+- fix\(deps\): update prek \(0.6.0 → 0.6.1\) [\#211](https://github.com/plopoyop/ansible-collection-warpgate/pull/211) ([plopoyop](https://github.com/plopoyop))
+
 ## [3.1.1](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.1) (2026-12-13)
 
 [Full Changelog](https://github.com/plopoyop/ansible-collection-warpgate/compare/3.1.0...3.1.1)
