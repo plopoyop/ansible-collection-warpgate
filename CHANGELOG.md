@@ -1,11 +1,12 @@
 # Changelog
 
-## [3.1.2](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.2) (2026-12-23)
+## [3.1.2](https://github.com/plopoyop/ansible-collection-warpgate/tree/3.1.2) (2026-12-24)
 
 [Full Changelog](https://github.com/plopoyop/ansible-collection-warpgate/compare/3.1.1...3.1.2)
 
 ## ⚙️ Dependencies
 
+- fix\(ci\): update renovatebot/github-action action \(v48.0.3 → v48.0.4\) [\#215](https://github.com/plopoyop/ansible-collection-warpgate/pull/215) ([plopoyop](https://github.com/plopoyop))
 - feat\(ci\): update softprops/action-gh-release action \(v3.0.6 → v3.1.0\) [\#214](https://github.com/plopoyop/ansible-collection-warpgate/pull/214) ([plopoyop](https://github.com/plopoyop))
 - fix\(deps\): update pre-commit hook astral-sh/ruff-pre-commit \(v0.17.7 → v0.17.8\) [\#213](https://github.com/plopoyop/ansible-collection-warpgate/pull/213) ([plopoyop](https://github.com/plopoyop))
 - fix\(ci\): update renovatebot/github-action action \(v48.0.2 → v48.0.3\) [\#212](https://github.com/plopoyop/ansible-collection-warpgate/pull/212) ([plopoyop](https://github.com/plopoyop))
